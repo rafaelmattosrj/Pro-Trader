@@ -1,0 +1,302 @@
+//@version=6
+indicator("WM Market Matrix", overlay=true)
+
+// === INPUTS ===
+showPatterns = input.bool(false, title="Ativar Todos os Padrões de Candle")
+volMaLen = input.int(20, title="Período da Média de Volume")
+showBMSB = input.bool(false, title="Mostrar Bull Market Support Band")
+showEMAs = input.bool(true, title="Mostrar EMAs 20/50/100/120/200")
+showEMA20 = input.bool(true, title="Mostrar EMA 20", inline="emaGroup")
+showEMA50 = input.bool(true, title="Mostrar EMA 50", inline="emaGroup")
+showEMA100 = input.bool(false, title="Mostrar EMA 100", inline="emaGroup")
+showEMA120 = input.bool(false, title="Mostrar EMA 120", inline="emaGroup")
+showEMA200 = input.bool(true, title="Mostrar EMA 200", inline="emaGroup")
+showBB = input.bool(true, title="Mostrar Bandas de Bollinger")
+showBBBasis = input.bool(false, title="Mostrar BB Basis (Linha Central)")
+bbLength = input.int(20, title="Período BB")
+bbMult = input.float(2.5, title="Desvio Padrão BB")
+srcBB = input.source(close, title="Fonte BB")
+showVWAP = input.bool(false, title="Mostrar VWAP")
+showGRM = input.bool(false, title="Mostrar Golden Ratio Multiplier + Pi Cycle")
+// --- NOVOS INPUTS ---
+showSMA200 = input.bool(true, title="Mostrar SMA 200")
+ema200_factor = input.float(0.7, title="Fator EMA 200 Ajustada (%)", minval=0.1, maxval=2.0, step=0.01)
+
+// === CONFIGURAÇÕES DE SINAIS ===
+var g_signals = "🔔 CONFIGURAÇÕES DE SINAIS"
+min_candles_without_cross = input.int(30, title="Mínimo de Candles sem Cruzamento", minval=5, maxval=100, 
+                                     tooltip="Quantidade mínima de candles sem cruzamento EMA20/50 para permitir novos sinais", group=g_signals)
+
+// === CÁLCULOS BÁSICOS ===
+volMA = ta.sma(volume, volMaLen)
+volAbove = volume > volMA
+candleBody = math.abs(close - open)
+candleRange = high - low
+upperWick = high - math.max(open, close)
+lowerWick = math.min(open, close) - low
+
+// === EMAs ===
+ema20 = ta.ema(close, 20)
+ema50 = ta.ema(close, 50)
+ema100 = ta.ema(close, 100)
+ema120 = ta.ema(close, 120)
+ema200 = ta.ema(close, 200)
+// --- NOVAS SMAs ---
+sma200 = ta.sma(close, 200)
+sma200_adj = sma200 * ema200_factor
+// --- NOVAS EMAs ---
+ema200_custom = ta.ema(close, 200)
+ema200_adj = ema200_custom * ema200_factor
+
+// === BOLLINGER BANDS ===
+basis = ta.sma(srcBB, bbLength)
+dev = bbMult * ta.stdev(srcBB, bbLength)
+upper = basis + dev
+lower = basis - dev
+
+// === GRM LEVEL 2 ===
+ma350 = request.security(syminfo.tickerid, "D", ta.sma(close, 350))
+phi = 1.618
+level2 = ma350 * phi
+
+// === LÓGICA DE COLORAÇÃO DE CANDLES ===
+// Condições para coloração
+ema20_above_ema50 = ema20 > ema50
+btc_below_ema200 = close < ema200
+btc_above_grm_level2 = close > level2
+btc_at_bb_lower = low <= lower
+btc_at_bb_upper = high >= upper
+ema20_cross_up = ta.crossover(ema20, ema50)
+ema20_cross_down = ta.crossunder(ema20, ema50)
+
+// === FUNÇÕES PARA CONTROLE DE SINAIS ===
+// Função para verificar se houve cruzamento EMA20/50 nos últimos X candles
+no_cross_in_period(lookback) =>
+    no_bullish_cross = true
+    no_bearish_cross = true
+    for i = 1 to lookback
+        if ta.crossover(ema20[i], ema50[i])
+            no_bullish_cross := false
+        if ta.crossunder(ema20[i], ema50[i])
+            no_bearish_cross := false
+    no_bullish_cross and no_bearish_cross
+
+// Verificar se não houve cruzamento recente
+no_recent_cross = no_cross_in_period(min_candles_without_cross)
+
+// Lógica de prioridade para cores
+// Prioridade 1: Azul (condições de suporte/resistência)
+is_blue = (btc_below_ema200 and btc_at_bb_lower) or (ema20_above_ema50 and btc_at_bb_upper)
+
+// Prioridade 2: Verde (cruzamento bullish)
+is_green = ema20_cross_up
+
+// Prioridade 3: Vermelho (cruzamento bearish)
+is_red = ema20_cross_down
+
+// Prioridade 4: Amarelo (BTC acima GRM Level 2 ou abaixo EMA 200)
+is_yellow = btc_above_grm_level2 or btc_below_ema200
+
+// Aplicação das cores com prioridade
+candle_color = is_blue ? color.blue :
+               is_green ? color.green :
+               is_red ? color.red :
+               is_yellow ? color.yellow :
+               color.white
+
+// === CORES DAS LINHAS EMAs ===
+ema20_color = ema20_above_ema50 ? color.green : color.red
+ema50_color = ema20_above_ema50 ? color.green : color.red
+
+// === PADRÕES DE REVERSÃO ===
+isHammer = lowerWick > 2 * candleBody and upperWick < candleBody
+isInvertedHammer = upperWick > 2 * candleBody and lowerWick < candleBody
+bullishEngulfing = close > open and close[1] < open[1] and open < close[1] and close > open[1]
+bearishEngulfing = close < open and close[1] > open[1] and open > close[1] and close < open[1]
+isDoji = candleBody / candleRange < 0.1
+isShootingStar = upperWick > 2 * candleBody and lowerWick < candleBody and close < open
+isPiercingLine = close > open and open < close[1] and close > (open[1] + close[1]) / 2 and close[1] < open[1]
+isDarkCloud = close < open and open > close[1] and close < (open[1] + close[1]) / 2 and close[1] > open[1]
+
+// === MARUBOZU ===
+rangeLen = 3
+rangeMult = 2.0
+avgRange = ta.sma(candleRange, rangeLen)
+isBigCandle = candleRange > rangeMult * avgRange
+marubozu = isBigCandle and volAbove and showPatterns
+
+// === CONDIÇÕES COM VOLUME E BOTÃO MESTRE ===
+hammerVolume = isHammer and volAbove and showPatterns
+invHammerVolume = isInvertedHammer and volAbove and showPatterns
+bullEngulfVol = bullishEngulfing and volAbove and showPatterns
+bearEngulfVol = bearishEngulfing and volAbove and showPatterns
+dojiVolume = isDoji and volAbove and showPatterns
+shootingStarVol = isShootingStar and volAbove and showPatterns
+piercingLineVol = isPiercingLine and volAbove and showPatterns
+darkCloudVol = isDarkCloud and volAbove and showPatterns
+
+// === PLOTS DE PADRÕES ===
+// Removidos para reduzir número de plots e priorizar sinais principais
+
+// === BULL MARKET SUPPORT BAND (W) ===
+smaBMSB = ta.sma(close, 20)
+emaBMSB = ta.ema(close, 21)
+outSma = request.security(syminfo.tickerid, "W", smaBMSB)
+outEma = request.security(syminfo.tickerid, "W", emaBMSB)
+smaPlot = plot(showBMSB ? outSma : na, color=color.new(color.red, 0), title='20w SMA BMSB')
+emaPlot = plot(showBMSB ? outEma : na, color=color.new(color.green, 0), title='21w EMA BMSB')
+fill(smaPlot, emaPlot, color=showBMSB ? color.new(color.orange, 75) : na, fillgaps=true)
+
+// === PLOTS DE EMAs COM CORES DINÂMICAS ===
+plot(showEMAs and showEMA20 ? ema20 : na, title="EMA 20", color=ema20_color)
+plot(showEMAs and showEMA50 ? ema50 : na, title="EMA 50", color=ema50_color)
+plot(showEMAs and showEMA100 ? ema100 : na, title="EMA 100", color=color.orange)
+plot(showEMAs and showEMA120 ? ema120 : na, title="EMA 120", color=color.teal)
+plot(showEMAs and showEMA200 ? ema200 : na, title="EMA 200", color=color.yellow)
+// --- NOVOS PLOTS DE EMA ---
+plot(showSMA200 ? ema200_custom : na, title="EMA 200", color=color.new(color.purple, 0), linewidth=2)
+plot(showSMA200 ? ema200_adj : na, title="EMA 200 Ajustada", color=color.new(color.purple, 60), linewidth=2, style=plot.style_linebr)
+
+// === PLOTS DE BOLLINGER BANDS ===
+pBasis = plot(showBB and showBBBasis ? basis : na, "BB Basis", color=color.blue)
+pUpper = plot(showBB ? upper : na, "BB Superior", color=color.red)
+pLower = plot(showBB ? lower : na, "BB Inferior", color=color.green)
+fill(pUpper, pLower, title="BB Background", color=showBB ? color.rgb(33, 150, 243, 90) : na)
+
+// === VWAP ===
+vwap = ta.vwap
+plot(showVWAP ? vwap : na, title="VWAP", color=color.new(#17d985, 0), linewidth=2)
+
+// === GOLDEN RATIO MULTIPLIER + PI CYCLE ===
+ma111 = request.security(syminfo.tickerid, "D", ta.sma(close, 111))
+sqrtPhi = math.sqrt(phi)
+
+level1 = ma350 * phi * sqrtPhi
+level3 = ma350 * sqrtPhi
+level4 = ma350
+level5 = ma350 / sqrtPhi
+level6 = ma350 / phi
+level7 = ma350 / (phi * sqrtPhi)
+ma350x2 = ma350 * 2
+
+plot(showGRM ? level1 : na, color=color.new(#FF3D3D, 0), title="GRM Level 1", linewidth=1)
+plot(showGRM ? level2 : na, color=color.new(#FF8C1A, 20), title="GRM Level 2", linewidth=1)
+plot(showGRM ? level3 : na, color=color.new(#D4AF37, 40), title="GRM Level 3", linewidth=1)
+plot(showGRM ? level4 : na, color=color.new(color.white, 60), title="GRM Base (SMA 350)", linewidth=1)
+plot(showGRM ? level5 : na, color=color.new(#22AABB, 40), title="GRM Level 5", linewidth=1)
+plot(showGRM ? level6 : na, color=color.new(#228877, 20), title="GRM Level 6", linewidth=1)
+plot(showGRM ? level7 : na, color=color.new(#00B050, 0), title="GRM Level 7", linewidth=1)
+plot(showGRM ? ma111 : na, color=color.new(#0bbdee, 60), title="111 DMA (Pi Cycle)", linewidth=1)
+plot(showGRM ? ma350x2 : na, color=color.new(#0bbdee, 60), title="350 DMA x2 (Pi Cycle Top)", linewidth=1)
+
+// === SINAIS DE COMPRA E VENDA ===
+// Sinais principais - só aparecem se não houve cruzamento recente
+buy_signal_confirmed = is_green and no_recent_cross
+sell_signal_confirmed = is_red and no_recent_cross
+
+plotshape(buy_signal_confirmed, title="Sinal de Compra (EMA 20 cruzou para cima)", location=location.belowbar, color=color.new(color.green, 0), style=shape.triangleup, size=size.large, text="BUY", textcolor=color.white)
+plotshape(sell_signal_confirmed, title="Sinal de Venda (EMA 20 cruzou para baixo)", location=location.abovebar, color=color.new(color.red, 0), style=shape.triangledown, size=size.large, text="SELL", textcolor=color.white)
+
+
+
+// === SINAIS DE POSSÍVEL COMPRA/VENDA E ATENÇÃO ===
+// Lógica para detectar aproximação das EMAs após distanciamento
+ema_proximidade = math.abs(ema20 - ema50)
+ema_proximidade_anterior = math.abs(ema20[1] - ema50[1])
+
+// Detectar se as EMAs estão se aproximando (distância diminuindo)
+emas_se_aproximando = ema_proximidade < ema_proximidade_anterior
+
+// Thresholds para níveis de proximidade
+prox_longe = 0.08 * close   // Distantes
+prox_medio = 0.04 * close   // Médio
+prox_perto = 0.02 * close   // Próximas
+prox_muito_perto = 0.01 * close // Muito próximas
+
+// Condições para Watch Buy/Sell com exclamações baseadas na aproximação
+watch_buy_condition = btc_below_ema200 and btc_at_bb_lower and close > close[1]
+watch_sell_condition = ema20_above_ema50 and btc_at_bb_upper and close < close[1]
+
+// Watch Buy - sem exclamação (condição normal)
+plotshape(watch_buy_condition and not emas_se_aproximando, title="Possível Compra (Banda Inferior)", location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY", textcolor=color.white)
+
+// Watch Buy - com exclamações quando EMAs se aproximam
+plotshape(watch_buy_condition and emas_se_aproximando and ema_proximidade <= prox_longe and ema_proximidade > prox_medio, title="Possível Compra - EMAs Aproximando !", location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!", textcolor=color.white)
+plotshape(watch_buy_condition and emas_se_aproximando and ema_proximidade <= prox_medio and ema_proximidade > prox_perto, title="Possível Compra - EMAs Aproximando !!", location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!!", textcolor=color.yellow)
+plotshape(watch_buy_condition and emas_se_aproximando and ema_proximidade <= prox_perto, title="Possível Compra - EMAs Muito Próximas !!!", location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!!!", textcolor=color.yellow)
+
+// Watch Sell - sem exclamação (condição normal)
+plotshape(watch_sell_condition and not emas_se_aproximando, title="Possível Venda (Banda Superior)", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL", textcolor=color.white)
+
+// Watch Sell - com exclamações quando EMAs se aproximam
+plotshape(watch_sell_condition and emas_se_aproximando and ema_proximidade <= prox_longe and ema_proximidade > prox_medio, title="Possível Venda - EMAs Aproximando !", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!", textcolor=color.white)
+plotshape(watch_sell_condition and emas_se_aproximando and ema_proximidade <= prox_medio and ema_proximidade > prox_perto, title="Possível Venda - EMAs Aproximando !!", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!", textcolor=color.yellow)
+plotshape(watch_sell_condition and emas_se_aproximando and ema_proximidade <= prox_perto, title="Possível Venda - EMAs Muito Próximas !!!", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!!", textcolor=color.yellow)
+
+// === SINAIS DE ATENÇÃO GRM COM PRIORIDADE ===
+// --- LÓGICA DE PRIORIDADE DAS BOLINHAS ---
+// Flags de prioridade
+bolinha_vermelha = high > level1
+bolinha_verde = close < level7
+bolinha_laranja = close < level6 and btc_below_ema200
+bolinha_amarela_grm2 = high > level2 and high <= level1
+bolinha_amarela_grm6 = close < level6 and close >= level7
+bolinha_amarela_ema200 = btc_below_ema200 and close >= level6
+// Exibição única por prioridade
+bool bolinha_mostrada = false
+string bolinha_texto = na
+color bolinha_cor = na
+bolinha_tam = size.tiny
+color bolinha_textcor = na
+if bolinha_vermelha
+    bolinha_mostrada := true
+    bolinha_texto := "GRM1"
+    bolinha_cor := color.red
+    bolinha_textcor := color.white
+else if bolinha_verde
+    bolinha_mostrada := true
+    bolinha_texto := "GRM7"
+    bolinha_cor := color.green
+    bolinha_textcor := color.white
+else if bolinha_laranja
+    bolinha_mostrada := true
+    bolinha_texto := "GRM6+EMA200"
+    bolinha_cor := color.orange
+    bolinha_textcor := color.black
+else if bolinha_amarela_grm2
+    bolinha_mostrada := true
+    bolinha_texto := "GRM2"
+    bolinha_cor := color.yellow
+    bolinha_textcor := color.black
+else if bolinha_amarela_grm6
+    bolinha_mostrada := true
+    bolinha_texto := "GRM6"
+    bolinha_cor := color.yellow
+    bolinha_textcor := color.black
+else if bolinha_amarela_ema200
+    bolinha_mostrada := true
+    bolinha_texto := "EMA200"
+    bolinha_cor := color.yellow
+    bolinha_textcor := color.black
+// Corrigir plotshape para cada texto possível
+plotshape(bolinha_mostrada and bolinha_texto == "GRM1", title="Atenção GRM1", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="GRM1", textcolor=bolinha_textcor)
+plotshape(bolinha_mostrada and bolinha_texto == "GRM7", title="Atenção GRM7", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="GRM7", textcolor=bolinha_textcor)
+plotshape(bolinha_mostrada and bolinha_texto == "GRM6+EMA200", title="Atenção GRM6+EMA200", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="GRM6+EMA200", textcolor=bolinha_textcor)
+plotshape(bolinha_mostrada and bolinha_texto == "GRM2", title="Atenção GRM2", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="GRM2", textcolor=bolinha_textcor)
+plotshape(bolinha_mostrada and bolinha_texto == "GRM6", title="Atenção GRM6", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="GRM6", textcolor=bolinha_textcor)
+plotshape(bolinha_mostrada and bolinha_texto == "EMA200", title="Atenção EMA200", location=location.belowbar, color=bolinha_cor, style=shape.circle, size=bolinha_tam, text="EMA200", textcolor=bolinha_textcor)
+
+// === PRIORIDADE: BOLINHA AZUL FATOR EMA 200 + BBS ===
+bolinha_ema200bbs = ta.crossover(ema200_adj, upper)
+
+// === WATCH SELL!!!! ===
+watch_sell_ema200_grm1 = high > level1 and high > ema200_adj
+plotshape(watch_sell_ema200_grm1, title="WATCH SELL!!!!", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!!!", textcolor=color.yellow)
+watch_buy_grm7 = close < level7
+plotshape(watch_buy_grm7, title="WATCH BUY!!!!", location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!!!!", textcolor=color.yellow)
+
+// === COLORAÇÃO DOS CANDLES ===
+barcolor(candle_color, title="Cor do Candle")
+
+
+
