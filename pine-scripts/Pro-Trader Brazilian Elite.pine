@@ -1,600 +1,487 @@
 //@version=6
-indicator("Pro-Trader B3", shorttitle="PTB3", overlay=true, 
+indicator("Pro-Trader B3 Elite", shorttitle="PTB3", overlay=true,
          max_boxes_count=50, max_lines_count=50, max_labels_count=100)
 
 // ================================================================================================
-// 🎯 PRO-TRADER B3 - ESTRATÉGIA DO ZERO
+// 🎯 PRO-TRADER B3 ELITE
 // ================================================================================================
-// Estratégia limpa baseada nas melhores práticas internacionais
-// Focada em: BBAS3, BBSE3, CMIG4, CSMG3, EGIE3, ITUB4, PETR4, SAPR4, 
-//           TAEE11, VALE3, BBDC4, CXSE3, ITSA4, BRBI11, CMIN3, ISAE4
-// 
-// Baseada em:
-// - Triple EMA Strategy (9, 21, 50) - Alta eficácia comprovada
-// - RSI Dinâmico com zonas otimizadas
-// - MACD Confluence para confirmação
-// - Bollinger Bands para volatilidade
-// - Coloração inteligente de candles
+// Triple EMA (9/21/50) · RSI Dinâmico · MACD · ADX · Stochastic · BB · Squeeze · S/R
+// Score 0-5: EMA crossover · RSI · MACD · Volume · ADX
+// Modos: RIGOROSO (todos os 5) · EQUILIBRADO (3+) · PERSONALIZADA (BB touch + cross)
+// Alertas: Entrada (4) · Possibilidade (2) · Saída (3)
 // ================================================================================================
 
-// ============================= CONFIGURAÇÕES PRINCIPAIS =====================================
+// === CONFIGURAÇÕES GERAIS ===
 var g_general = "🎯 CONFIGURAÇÕES GERAIS"
+precision_level      = input.string("PERSONALIZADA", "Nível de Precisão",
+                                    options=["RIGOROSO", "EQUILIBRADO", "PERSONALIZADA"],
+                                    group=g_general,
+                                    tooltip="RIGOROSO: Todos os filtros · EQUILIBRADO: Score≥3 · PERSONALIZADA: BB touch + cruzamento")
+show_candle_colors   = input.bool(true,  "Coloração de Candles",      group=g_general)
+show_signals         = input.bool(true,  "Mostrar Sinais",            group=g_general)
+show_detailed_labels = input.bool(false, "Labels Detalhados",         group=g_general,
+                                    tooltip="Mostra RSI, Score e preço nos sinais")
+show_levels          = input.bool(true,  "Mostrar Suporte/Resistência", group=g_general)
+show_table           = input.bool(true,  "Tabela de Status",          group=g_general)
 
-precision_tooltip = "RIGOROSO: Poucos sinais, alta precisão" + "\n" + 
-                   "EQUILIBRADO: Sinais balanceados com boa precisão" + "\n" +
-                   "PERSONALIZADA: EMA9 vs EMA21 com filtro EMA50"
+// === TRIPLE EMA ===
+var g_ema   = "📈 TRIPLE EMA"
+ema_fast   = input.int(9,  "EMA Rápida", minval=1, group=g_ema)
+ema_medium = input.int(21, "EMA Média",  minval=1, group=g_ema)
+ema_slow   = input.int(50, "EMA Lenta",  minval=1, group=g_ema)
 
-precision_level = input.string("PERSONALIZADA", "Nível de Precisão", 
-                              options=["RIGOROSO", "EQUILIBRADO", "PERSONALIZADA"], 
-                              tooltip=precision_tooltip, group=g_general)
+// === RSI ===
+var g_rsi      = "⚡ RSI DINÂMICO"
+rsi_length     = input.int(14, "Período RSI",       group=g_rsi, minval=1)
+rsi_oversold   = input.int(30, "Zona Sobrevendido",  group=g_rsi, minval=10, maxval=40)
+rsi_overbought = input.int(70, "Zona Sobrecomprado", group=g_rsi, minval=60, maxval=90)
 
-show_candle_colors = input.bool(true, "Coloração de Candles", group=g_general)
-show_signals = input.bool(true, "Mostrar Sinais", group=g_general)
-show_detailed_labels = input.bool(false, "Labels Detalhados", group=g_general, tooltip="Mostra informações RSI e preço nos sinais")
-show_levels = input.bool(true, "Mostrar Suporte/Resistência", group=g_general)
+// === MACD ===
+var g_macd   = "📊 MACD CONFLUENCE"
+macd_fast    = input.int(12, "MACD Rápido", minval=1, group=g_macd)
+macd_slow    = input.int(26, "MACD Lento",  minval=1, group=g_macd)
+macd_signal  = input.int(9,  "Sinal MACD",  minval=1, group=g_macd)
 
-// ============================= TRIPLE EMA SYSTEM ========================================
-var g_ema = "📈 TRIPLE EMA SYSTEM"
-ema_fast = input.int(9, "EMA Rápida", minval=1, group=g_ema)
-ema_medium = input.int(21, "EMA Média", minval=1, group=g_ema)
-ema_slow = input.int(50, "EMA Lenta", minval=1, group=g_ema)
+// === ADX ===
+var g_adx    = "📐 FORÇA DE TENDÊNCIA (ADX)"
+adx_len      = input.int(14, "Período ADX", group=g_adx, minval=1)
+adx_threshold = input.int(20, "Limiar ADX", group=g_adx, minval=10, maxval=50,
+                            tooltip="Abaixo deste valor = lateral — filtro ativo em RIGOROSO e EQUILIBRADO")
 
-// Calcular EMAs
-ema9 = ta.ema(close, ema_fast)
+// === BOLLINGER BANDS ===
+var g_bb          = "🎪 BOLLINGER BANDS"
+bb_length         = input.int(20,  "Período BB",           minval=1,  group=g_bb)
+bb_mult           = input.float(2.0, "Multiplicador BB",   minval=0.1, group=g_bb)
+possibility_bb_mult = input.float(3.0, "Multiplicador BB Extremo", minval=2.0, maxval=5.0, group=g_bb,
+                                  tooltip="Para sinais de possibilidade (reversão)")
+
+// === STOCHASTIC ===
+var g_stoch  = "🌊 STOCHASTIC"
+stoch_len    = input.int(14, "Período Stoch", group=g_stoch, minval=1)
+stoch_smooth = input.int(3,  "Suavização K",  group=g_stoch, minval=1)
+use_stoch_filter = input.bool(true, "Usar Stoch nos sinais de possibilidade", group=g_stoch)
+
+// === SUPORTE/RESISTÊNCIA ===
+var g_sr     = "🎯 SUPORTE E RESISTÊNCIA"
+sr_length    = input.int(20, "Períodos para S/R", minval=5, maxval=100, group=g_sr)
+
+// === PERSONALIZADA ===
+var g_custom    = "🎯 REGRA PERSONALIZADA"
+custom_lookback = input.int(10, "Candles sem Cruzamento", minval=5, maxval=50, group=g_custom,
+                             tooltip="Candles sem cruzamento EMA9/21 para modo PERSONALIZADA")
+
+// =============================================================================================
+// CÁLCULOS
+// =============================================================================================
+
+ema9  = ta.ema(close, ema_fast)
 ema21 = ta.ema(close, ema_medium)
 ema50 = ta.ema(close, ema_slow)
 
-// Plot das EMAs com cores específicas
-plot(ema9, "EMA 9", color=color.new(color.yellow, 0), linewidth=2)
-plot(ema21, "EMA 21", color=color.new(color.blue, 0), linewidth=2)
-plot(ema50, "EMA 50", color=color.new(color.red, 20), linewidth=3)
-
-// ============================= RSI DINÂMICO ==========================================
-var g_rsi = "⚡ RSI DINÂMICO"
-rsi_length = input.int(14, "Período RSI", minval=1, group=g_rsi)
-rsi_oversold = input.int(30, "Zona Sobrevendido", minval=10, maxval=40, group=g_rsi)
-rsi_overbought = input.int(70, "Zona Sobrecomprado", minval=60, maxval=90, group=g_rsi)
-
-// Calcular RSI
 rsi = ta.rsi(close, rsi_length)
 
-// ============================= MACD CONFLUENCE ========================================
-var g_macd = "📊 MACD CONFLUENCE"
-macd_fast = input.int(12, "MACD Rápido", minval=1, group=g_macd)
-macd_slow = input.int(26, "MACD Lento", minval=1, group=g_macd)
-macd_signal = input.int(9, "Sinal MACD", minval=1, group=g_macd)
-
-// Calcular MACD
 [macd_line, signal_line, hist_line] = ta.macd(close, macd_fast, macd_slow, macd_signal)
 
-// ============================= BOLLINGER BANDS ====================================
-var g_bb = "🎪 BOLLINGER BANDS"
-bb_length = input.int(20, "Período BB", minval=1, group=g_bb)
-bb_mult = input.float(2.0, "Multiplicador BB", minval=0.1, group=g_bb)
-// Calcular Bollinger Bands normais
+[di_plus, di_minus, adx_val] = ta.dmi(adx_len, adx_len)
+strong_trend = adx_val > adx_threshold
+
 [bb_middle, bb_upper, bb_lower] = ta.bb(close, bb_length, bb_mult)
+[bb_mid_ext, bb_up_ext, bb_lo_ext] = ta.bb(close, bb_length, possibility_bb_mult)
 
-// Plot das Bollinger Bands
-plot(bb_upper, "BB Superior", color=color.new(color.gray, 50))
-plot(bb_middle, "BB Média", color=color.new(color.gray, 70))
-plot(bb_lower, "BB Inferior", color=color.new(color.gray, 50))
+stoch_k = ta.stoch(close, high, low, stoch_len)
+stoch_d = ta.sma(stoch_k, stoch_smooth)
+stoch_oversold   = stoch_k < 20 and stoch_d < 20
+stoch_overbought = stoch_k > 80 and stoch_d > 80
 
-// ============================= SUPORTE E RESISTÊNCIA ====================================
-var g_sr = "🎯 SUPORTE E RESISTÊNCIA"
-sr_length = input.int(20, "Períodos para S/R", minval=5, maxval=100, 
-                     tooltip="Quantos candles usar para calcular suporte e resistência", group=g_sr)
+support_level    = ta.lowest(low,  sr_length)
+resistance_level = ta.highest(high, sr_length)
 
-// ============================= REGRA PERSONALIZADA ====================================
-var g_custom = "🎯 REGRA PERSONALIZADA"
-custom_lookback = input.int(10, "Candles sem Cruzamento", minval=5, maxval=50, 
-                           tooltip="Quantos candles verificar sem cruzamento EMA9/21", group=g_custom)
+vol_above_avg = volume > ta.sma(volume, 20) * 1.2
 
-// ============================= SINAIS DE POSSIBILIDADE ====================================
-var g_possibility = "⚡ SINAIS DE POSSIBILIDADE"
-possibility_bb_mult = input.float(3.0, "Multiplicador BB Extremo", minval=2.0, maxval=5.0,
-                                 tooltip="Multiplicador para zonas extremas de possibilidade", group=g_possibility)
-use_rsi_filter = input.bool(true, "Filtro RSI", 
-                           tooltip="Usar RSI como filtro adicional para sinais de possibilidade", group=g_possibility)
+// MACD com força de histograma
+macd_hist_abs      = math.abs(hist_line)
+macd_hist_sma      = ta.sma(macd_hist_abs, 14)
+macd_hist_strength = macd_hist_abs > macd_hist_sma * 0.5
+macd_bullish = macd_line > signal_line and hist_line > hist_line[1] and macd_hist_strength
+macd_bearish = macd_line < signal_line and hist_line < hist_line[1] and macd_hist_strength
 
-// ============================= CONDIÇÕES BASEADAS NO NÍVEL DE PRECISÃO ================
+// BB squeeze
+bb_squeeze       = (bb_upper - bb_lower) / bb_middle < 0.1
+bb_squeeze_broke = bb_squeeze[1] and not bb_squeeze and vol_above_avg
 
-// Função para definir thresholds baseados no nível de precisão (AJUSTADO PARA BRASIL)
+// =============================================================================================
+// RSI DINÂMICO POR NÍVEL
+// =============================================================================================
+
 get_rsi_oversold() =>
     switch precision_level
-        "RIGOROSO" => 20
-        "EQUILIBRADO" => 25
-        "PERSONALIZADA" => 30
+        "RIGOROSO"     => 20
+        "EQUILIBRADO"  => 25
+        => 30
 
 get_rsi_overbought() =>
     switch precision_level
-        "RIGOROSO" => 80
-        "EQUILIBRADO" => 75
-        "PERSONALIZADA" => 70
+        "RIGOROSO"     => 80
+        "EQUILIBRADO"  => 75
+        => 70
 
-// Aplicar thresholds dinâmicos
-dynamic_oversold = get_rsi_oversold()
+dynamic_oversold   = get_rsi_oversold()
 dynamic_overbought = get_rsi_overbought()
 
-// ============================= LÓGICA DE SINAIS ====================================
-
-// Tendência das EMAs
-ema_bullish_trend = ema9 > ema21 and ema21 > ema50
-ema_bearish_trend = ema9 < ema21 and ema21 < ema50
-
-// Cruzamentos das EMAs
-ema_bullish_cross = ta.crossover(ema9, ema21)
-ema_bearish_cross = ta.crossunder(ema9, ema21)
-
-// Condições RSI
-rsi_oversold_condition = rsi < dynamic_oversold
-rsi_overbought_condition = rsi > dynamic_overbought
+rsi_os = rsi < dynamic_oversold
+rsi_ob = rsi > dynamic_overbought
 rsi_neutral = rsi >= 45 and rsi <= 55
 
-// Condições MACD
-macd_bullish = macd_line > signal_line and hist_line > hist_line[1]
-macd_bearish = macd_line < signal_line and hist_line < hist_line[1]
+// =============================================================================================
+// LÓGICA DE TENDÊNCIA / CRUZAMENTO
+// =============================================================================================
 
-// Condições Bollinger Bands
-bb_squeeze = (bb_upper - bb_lower) / bb_middle < 0.1
-price_near_lower_bb = close <= bb_lower * 1.02
-price_near_upper_bb = close >= bb_upper * 0.98
-price_below_lower_bb = close < bb_lower
-price_above_upper_bb = close > bb_upper
-price_in_lower_quarter = close < bb_lower + (bb_middle - bb_lower) * 0.5
-price_in_upper_quarter = close > bb_middle + (bb_upper - bb_middle) * 0.5
+ema_bullish_trend = ema9 > ema21 and ema21 > ema50
+ema_bearish_trend = ema9 < ema21 and ema21 < ema50
+ema_bullish_cross = ta.crossover(ema9,  ema21)
+ema_bearish_cross = ta.crossunder(ema9, ema21)
 
-// Volume (confirmação)
-vol_above_avg = volume > ta.sma(volume, 20) * 1.2
+price_near_lower_bb   = close <= bb_lower * 1.02
+price_near_upper_bb   = close >= bb_upper * 0.98
+price_below_lower_bb  = close < bb_lower
+price_above_upper_bb  = close > bb_upper
 
-// ============================= FUNÇÕES PERSONALIZADAS ============================
+// =============================================================================================
+// FUNÇÕES
+// =============================================================================================
 
-// Função para verificar se houve cruzamento EMA9/21 nos últimos X candles
+// FIX: comparação manual — ta.crossover com [i] recebe escalares
 no_cross_in_period(lookback) =>
-    no_bullish_cross = true
-    no_bearish_cross = true
+    no_bull = true
+    no_bear = true
     for i = 1 to lookback
-        if ta.crossover(ema9[i], ema21[i])
-            no_bullish_cross := false
-        if ta.crossunder(ema9[i], ema21[i])
-            no_bearish_cross := false
-    no_bullish_cross and no_bearish_cross
+        if ema9[i] > ema21[i] and ema9[i + 1] <= ema21[i + 1]
+            no_bull := false
+        if ema9[i] < ema21[i] and ema9[i + 1] >= ema21[i + 1]
+            no_bear := false
+    no_bull and no_bear
 
-// Função para verificar se tocou BB inferior nos últimos X candles
 touched_bb_lower(lookback) =>
     touched = false
     for i = 0 to lookback
-        if low[i] <= bb_lower[i] * 1.005  // Tolerância de 0.5%
+        if low[i] <= bb_lower[i] * 1.005
             touched := true
     touched
 
-// Função para verificar se tocou BB superior nos últimos X candles  
 touched_bb_upper(lookback) =>
     touched = false
     for i = 0 to lookback
-        if high[i] >= bb_upper[i] * 0.995  // Tolerância de 0.5%
+        if high[i] >= bb_upper[i] * 0.995
             touched := true
     touched
 
-// ============================= SUPORTE E RESISTÊNCIA DINÂMICOS ==================
+// =============================================================================================
+// SCORE DE CONFLUÊNCIA (0-5)
+// =============================================================================================
 
-// Calcular níveis dinâmicos usando períodos configuráveis
-support_level = ta.lowest(low, sr_length)
-resistance_level = ta.highest(high, sr_length)
+buy_score  = (ema_bullish_cross ? 1 : 0) + (rsi_os ? 1 : 0) + (macd_bullish ? 1 : 0) + (vol_above_avg ? 1 : 0) + (strong_trend ? 1 : 0)
+sell_score = (ema_bearish_cross ? 1 : 0) + (rsi_ob ? 1 : 0) + (macd_bearish ? 1 : 0) + (vol_above_avg ? 1 : 0) + (strong_trend ? 1 : 0)
 
-// ============================= SINAIS FINAIS =====================================
+// =============================================================================================
+// SINAIS FINAIS POR MODO
+// =============================================================================================
 
-// SINAL DE COMPRA - Baseado no nível de precisão (SIMPLIFICADO)
-rigoroso_conditions = ema_bullish_cross and close > ema21 and rsi_oversold_condition
-buy_signal_rigoroso = rigoroso_conditions and macd_bullish and vol_above_avg
+// RIGOROSO: todos os 5 filtros obrigatórios
+buy_signal_rigoroso  = ema_bullish_cross and rsi_os and macd_bullish and vol_above_avg and strong_trend
+sell_signal_rigoroso = ema_bearish_cross and rsi_ob and macd_bearish and vol_above_avg and strong_trend
 
-equilibrado_option_a = ema_bullish_cross and close > ema21
-equilibrado_option_b = ema_bullish_trend and rsi_oversold_condition and macd_bullish
-buy_signal_equilibrado = equilibrado_option_a or equilibrado_option_b
+// EQUILIBRADO: Score >= 3 (ou tendência forte + osciladores)
+buy_signal_equilibrado  = (ema_bullish_cross and rsi_os and vol_above_avg) or
+                           (ema_bullish_trend and rsi_os and macd_bullish and strong_trend)
+sell_signal_equilibrado = (ema_bearish_cross and rsi_ob and vol_above_avg) or
+                           (ema_bearish_trend and rsi_ob and macd_bearish and strong_trend)
 
-// SINAL DE COMPRA PERSONALIZADA - Nova lógica com BB e sem cruzamentos
-no_cross_period = no_cross_in_period(custom_lookback)
-touched_lower_bb = touched_bb_lower(custom_lookback)
-buy_signal_personalizada = ema_bullish_cross and no_cross_period and touched_lower_bb
+// PERSONALIZADA: cross + ausência de cruzamento recente + toque em BB + volume
+no_cross_period    = no_cross_in_period(custom_lookback)
+touched_lower_bb   = touched_bb_lower(custom_lookback)
+touched_upper_bb   = touched_bb_upper(custom_lookback)
+buy_signal_custom  = ema_bullish_cross and no_cross_period and touched_lower_bb and vol_above_avg
+sell_signal_custom = ema_bearish_cross and no_cross_period and touched_upper_bb and vol_above_avg
 
 buy_signal = switch precision_level
-    "RIGOROSO" => buy_signal_rigoroso
+    "RIGOROSO"    => buy_signal_rigoroso
     "EQUILIBRADO" => buy_signal_equilibrado
-    "PERSONALIZADA" => buy_signal_personalizada
-
-// SINAL DE VENDA - Baseado no nível de precisão (SIMPLIFICADO)
-sell_rigoroso_conditions = ema_bearish_cross and close < ema21 and rsi_overbought_condition
-sell_signal_rigoroso = sell_rigoroso_conditions and macd_bearish and vol_above_avg
-
-sell_equilibrado_option_a = ema_bearish_cross and close < ema21
-sell_equilibrado_option_b = ema_bearish_trend and rsi_overbought_condition and macd_bearish
-sell_signal_equilibrado = sell_equilibrado_option_a or sell_equilibrado_option_b
-
-// SINAL DE VENDA PERSONALIZADA - Nova lógica com BB e sem cruzamentos  
-touched_upper_bb = touched_bb_upper(custom_lookback)
-sell_signal_personalizada = ema_bearish_cross and no_cross_period and touched_upper_bb
+    =>                buy_signal_custom
 
 sell_signal = switch precision_level
-    "RIGOROSO" => sell_signal_rigoroso
+    "RIGOROSO"    => sell_signal_rigoroso
     "EQUILIBRADO" => sell_signal_equilibrado
-    "PERSONALIZADA" => sell_signal_personalizada
+    =>                sell_signal_custom
 
-// ============================= SINAIS DE POSSIBILIDADE ============================
+// =============================================================================================
+// SINAIS DE POSSIBILIDADE (reversão em zonas extremas)
+// =============================================================================================
 
-// Calcular Bollinger Bands extremas com multiplicador configurável
-[bb_middle_ext, bb_upper_ext, bb_lower_ext] = ta.bb(close, bb_length, possibility_bb_mult)
+poss_buy_rsi_or_stoch  = use_stoch_filter ? (rsi < 35 or stoch_oversold)  : rsi < 35
+poss_sell_rsi_or_stoch = use_stoch_filter ? (rsi > 65 or stoch_overbought) : rsi > 65
 
-// Plot das Bollinger Bands Extremas (opcional, mais transparentes)
-plot(bb_upper_ext, "BB Superior Extrema", color=color.new(color.purple, 70), style=plot.style_circles)
-plot(bb_lower_ext, "BB Inferior Extrema", color=color.new(color.purple, 70), style=plot.style_circles)
+possibility_buy_signal  = ema_bearish_trend and close <= bb_lo_ext * 1.01 and poss_buy_rsi_or_stoch
+possibility_sell_signal = ema_bullish_trend and close >= bb_up_ext * 0.99  and poss_sell_rsi_or_stoch
 
-// SINAL DE POSSIBILIDADE DE COMPRA - Tendência baixa + zona extrema sobrevenda + RSI
-possibility_buy_trend = ema9 < ema21 and ema21 < ema50      // Tendência confirmada de baixa
-possibility_buy_extreme = close <= bb_lower_ext * 1.01      // Fechamento na BB inferior extrema (tolerância 1%)
-possibility_buy_rsi = use_rsi_filter ? rsi < 35 : true      // Filtro RSI opcional (sobrevenda moderada)
-possibility_buy_signal = possibility_buy_trend and possibility_buy_extreme and possibility_buy_rsi
+// =============================================================================================
+// SQUEEZE SIGNALS
+// =============================================================================================
 
-// SINAL DE POSSIBILIDADE DE VENDA - Tendência alta + zona extrema sobrecompra + RSI
-possibility_sell_trend = ema9 > ema21 and ema21 > ema50     // Tendência confirmada de alta
-possibility_sell_extreme = close >= bb_upper_ext * 0.99     // Fechamento na BB superior extrema (tolerância 1%)
-possibility_sell_rsi = use_rsi_filter ? rsi > 65 : true     // Filtro RSI opcional (sobrecompra moderada)
-possibility_sell_signal = possibility_sell_trend and possibility_sell_extreme and possibility_sell_rsi
+squeeze_buy_setup  = bb_squeeze and ema_bullish_cross and vol_above_avg
+squeeze_sell_setup = bb_squeeze and ema_bearish_cross and vol_above_avg
 
-// ============================= COLORAÇÃO DE CANDLES ==============================
+// =============================================================================================
+// SINAIS DE SAÍDA
+// =============================================================================================
 
-// Definir cores dos candles baseadas em condições técnicas (SIMPLIFICADO)
+exit_buy_signal  = ta.crossunder(ema9, ema21) and close < bb_middle
+exit_sell_signal = ta.crossover(ema9,  ema21) and close > bb_middle
+
+// =============================================================================================
+// COLORAÇÃO DE CANDLES
+// =============================================================================================
+
 get_candle_color() =>
-    // Verde forte: Sinal de compra ou tendência forte de alta
     if buy_signal or (ema_bullish_trend and rsi > 50 and close > bb_middle)
-        color.new(color.lime, 0)
-    // Verde: Tendência de alta
+        color.new(color.lime,   0)
     else if ema9 > ema21 and close > ema9
         color.new(color.green, 30)
-    // Vermelho forte: Sinal de venda ou tendência forte de baixa  
     else if sell_signal or (ema_bearish_trend and rsi < 50 and close < bb_middle)
-        color.new(color.red, 0)
-    // Vermelho: Tendência de baixa
+        color.new(color.red,    0)
     else if ema9 < ema21 and close < ema9
-        color.new(color.red, 30)
-    // Amarelo: Zona de reversão (oversold/overbought)
-    else if rsi_oversold_condition or rsi_overbought_condition
+        color.new(color.red,   30)
+    else if rsi_os or rsi_ob
         color.new(color.yellow, 20)
-    // Azul: Consolidação próxima das EMAs
     else if math.abs(close - ema21) / ema21 < 0.01
-        color.new(color.blue, 40)
-    // Laranja: Alta volatilidade
+        color.new(color.blue,  40)
     else if volume > ta.sma(volume, 20) * 1.3
         color.new(color.orange, 30)
-    // Cinza: Movimento lateral
     else
-        color.new(color.gray, 60)
+        color.new(color.gray,  60)
 
-// Aplicar coloração
 barcolor(show_candle_colors ? get_candle_color() : na, title="Cor dos Candles")
 
-// ============================= SINAIS VISUAIS MELHORADOS ===================
+// =============================================================================================
+// PLOTS
+// =============================================================================================
 
-// ============================= SINAIS DE COMPRA ============================
+plot(ema9,  "EMA 9",  color=color.new(color.yellow, 0), linewidth=2)
+plot(ema21, "EMA 21", color=color.new(color.blue,   0), linewidth=2)
+plot(ema50, "EMA 50", color=color.new(color.red,   20), linewidth=3)
 
-// Sinais Principais de Compra - Tamanhos por nível (constantes obrigatórias)
-plotshape(buy_signal and show_signals and precision_level == "RIGOROSO", 
-          "🟢 COMPRA RIGOROSO", 
-          shape.triangleup, 
-          location.belowbar, 
-          color.new(color.lime, 0), 
-          size=size.large, 
-          text="📈 COMPRA")
+plot(bb_upper,  "BB Superior", color=color.new(color.gray, 50))
+plot(bb_middle, "BB Média",    color=color.new(color.gray, 70))
+plot(bb_lower,  "BB Inferior", color=color.new(color.gray, 50))
 
-plotshape(buy_signal and show_signals and precision_level == "EQUILIBRADO", 
-          "🟢 COMPRA EQUILIBRADO", 
-          shape.triangleup, 
-          location.belowbar, 
-          color.new(color.lime, 0), 
-          size=size.normal, 
-          text="📈 COMPRA")
+plot(bb_up_ext, "BB Superior Extrema", color=color.new(color.purple, 70), style=plot.style_circles)
+plot(bb_lo_ext, "BB Inferior Extrema", color=color.new(color.purple, 70), style=plot.style_circles)
 
-plotshape(buy_signal and show_signals and precision_level == "PERSONALIZADA", 
-          "🟢 COMPRA PERSONALIZADA", 
-          shape.triangleup, 
-          location.belowbar, 
-          color.new(color.lime, 0), 
-          size=size.large, 
-          text="📈 COMPRA")
+plot(show_levels ? support_level    : na, "Suporte",    color=color.new(color.green, 50), linewidth=1, style=plot.style_circles)
+plot(show_levels ? resistance_level : na, "Resistência",color=color.new(color.red,   50), linewidth=1, style=plot.style_circles)
 
-// ============================= SINAIS DE VENDA =============================
+// =============================================================================================
+// SHAPES — SINAIS PRINCIPAIS
+// =============================================================================================
 
-// Sinais Principais de Venda - Tamanhos por nível (constantes obrigatórias)
-plotshape(sell_signal and show_signals and precision_level == "RIGOROSO", 
-          "🔴 VENDA RIGOROSO", 
-          shape.triangledown, 
-          location.abovebar, 
-          color.new(color.red, 0), 
-          size=size.large, 
-          text="📉 VENDA")
+plotshape(buy_signal and show_signals and precision_level == "RIGOROSO",
+          "🟢 COMPRA RIGOROSO", shape.triangleup, location.belowbar,
+          color.new(color.lime, 0), size=size.large, text="📈 COMPRA")
 
-plotshape(sell_signal and show_signals and precision_level == "EQUILIBRADO", 
-          "🔴 VENDA EQUILIBRADO", 
-          shape.triangledown, 
-          location.abovebar, 
-          color.new(color.red, 0), 
-          size=size.normal, 
-          text="📉 VENDA")
+plotshape(buy_signal and show_signals and precision_level == "EQUILIBRADO",
+          "🟢 COMPRA EQUILIBRADO", shape.triangleup, location.belowbar,
+          color.new(color.lime, 0), size=size.normal, text="📈 COMPRA")
 
-plotshape(sell_signal and show_signals and precision_level == "PERSONALIZADA", 
-          "🔴 VENDA PERSONALIZADA", 
-          shape.triangledown, 
-          location.abovebar, 
-          color.new(color.red, 0), 
-          size=size.large, 
-          text="📉 VENDA")
+plotshape(buy_signal and show_signals and precision_level == "PERSONALIZADA",
+          "🟢 COMPRA PERSONALIZADA", shape.triangleup, location.belowbar,
+          color.new(color.lime, 0), size=size.large, text="📈 COMPRA")
 
-// ============================= SINAIS DE POSSIBILIDADE =======================
+plotshape(sell_signal and show_signals and precision_level == "RIGOROSO",
+          "🔴 VENDA RIGOROSO", shape.triangledown, location.abovebar,
+          color.new(color.red, 0), size=size.large, text="📉 VENDA")
 
-// Sinal de Possibilidade de Compra (diamante laranja)
-plotshape(possibility_buy_signal and show_signals, 
-          "🟠 POSSIBILIDADE COMPRA", 
-          shape.diamond, 
-          location.belowbar, 
-          color.new(color.orange, 0), 
-          size=size.normal, 
-          text="⚡ POSSÍVEL COMPRA")
+plotshape(sell_signal and show_signals and precision_level == "EQUILIBRADO",
+          "🔴 VENDA EQUILIBRADO", shape.triangledown, location.abovebar,
+          color.new(color.red, 0), size=size.normal, text="📉 VENDA")
 
-// Sinal de Possibilidade de Venda (diamante azul)  
-plotshape(possibility_sell_signal and show_signals, 
-          "🔵 POSSIBILIDADE VENDA", 
-          shape.diamond, 
-          location.abovebar, 
-          color.new(color.blue, 0), 
-          size=size.normal, 
-          text="⚡ POSSÍVEL VENDA")
+plotshape(sell_signal and show_signals and precision_level == "PERSONALIZADA",
+          "🔴 VENDA PERSONALIZADA", shape.triangledown, location.abovebar,
+          color.new(color.red, 0), size=size.large, text="📉 VENDA")
 
-// ============================= LABELS INFORMATIVOS ==========================
+// =============================================================================================
+// SHAPES — POSSIBILIDADE E SQUEEZE
+// =============================================================================================
 
-// Label detalhado para sinais de compra (controlado por configuração)
+plotshape(possibility_buy_signal and show_signals,
+          "🟠 POSSIBILIDADE COMPRA", shape.diamond, location.belowbar,
+          color.new(color.orange, 0), size=size.normal, text="⚡ POSSÍVEL COMPRA")
+
+plotshape(possibility_sell_signal and show_signals,
+          "🔵 POSSIBILIDADE VENDA", shape.diamond, location.abovebar,
+          color.new(color.blue, 0), size=size.normal, text="⚡ POSSÍVEL VENDA")
+
+plotshape(squeeze_buy_setup and show_signals,
+          "⭐ SQUEEZE COMPRA", shape.star, location.belowbar,
+          color.new(color.lime, 0), size=size.normal, text="SQ BUY")
+
+plotshape(squeeze_sell_setup and show_signals,
+          "⭐ SQUEEZE VENDA", shape.star, location.abovebar,
+          color.new(color.red, 0), size=size.normal, text="SQ SELL")
+
+plotshape(exit_buy_signal and show_signals,
+          "⚠ SAÍDA COMPRA", shape.xcross, location.abovebar,
+          color.new(color.orange, 0), size=size.small, text="EXIT")
+
+plotshape(exit_sell_signal and show_signals,
+          "⚠ SAÍDA VENDA", shape.xcross, location.belowbar,
+          color.new(color.orange, 0), size=size.small, text="EXIT")
+
+// =============================================================================================
+// BACKGROUND
+// =============================================================================================
+
+bgcolor(buy_signal  and show_signals ? color.new(color.green, 90) : na, title="Compra BG")
+bgcolor(sell_signal and show_signals ? color.new(color.red,   90) : na, title="Venda BG")
+
+// =============================================================================================
+// LABELS DETALHADOS
+// =============================================================================================
+
 if buy_signal and show_signals and show_detailed_labels
-    signal_type = switch precision_level
-        "RIGOROSO" => "RIGOROSO"
-        "EQUILIBRADO" => "EQUILIBRADO"
-        "PERSONALIZADA" => "PERSONALIZADA"
-    
-    // Construir label text em partes
-    rsi_text = "\nRSI: " + str.tostring(math.round(rsi, 1))
-    price_text = "\nPreço: R$ " + str.tostring(close, "#.##")
-    label_text = "🟢 COMPRA " + signal_type + rsi_text + price_text
-    
-    label.new(bar_index, low * 0.995, 
-             text=label_text,
-             style=label.style_label_up, 
-             textcolor=color.white, 
-             color=color.new(color.green, 10),
-             size=size.normal,
-             tooltip="Clique para detalhes do sinal")
+    tipo = "COMPRA " + precision_level
+    txt  = "🟢 " + tipo + "\nRSI: " + str.tostring(math.round(rsi, 1)) + "\nScore: " + str.tostring(buy_score) + "/5\nR$ " + str.tostring(close, "#.##")
+    label.new(bar_index, low * 0.995, text=txt, style=label.style_label_up,
+              textcolor=color.white, color=color.new(color.green, 10), size=size.normal)
 
-// Label detalhado para sinais de venda (controlado por configuração)
 if sell_signal and show_signals and show_detailed_labels
-    signal_type = switch precision_level
-        "RIGOROSO" => "RIGOROSO"
-        "EQUILIBRADO" => "EQUILIBRADO"
-        "PERSONALIZADA" => "PERSONALIZADA"
-    
-    // Construir label text em partes
-    rsi_text = "\nRSI: " + str.tostring(math.round(rsi, 1))
-    price_text = "\nPreço: R$ " + str.tostring(close, "#.##")
-    label_text = "🔴 VENDA " + signal_type + rsi_text + price_text
-    
-    label.new(bar_index, high * 1.005, 
-             text=label_text,
-             style=label.style_label_down, 
-             textcolor=color.white, 
-             color=color.new(color.red, 10),
-             size=size.normal,
-             tooltip="Clique para detalhes do sinal")
+    tipo = "VENDA " + precision_level
+    txt  = "🔴 " + tipo + "\nRSI: " + str.tostring(math.round(rsi, 1)) + "\nScore: " + str.tostring(sell_score) + "/5\nR$ " + str.tostring(close, "#.##")
+    label.new(bar_index, high * 1.005, text=txt, style=label.style_label_down,
+              textcolor=color.white, color=color.new(color.red, 10), size=size.normal)
 
-// Label detalhado para sinais de possibilidade de compra
 if possibility_buy_signal and show_signals and show_detailed_labels
-    // Construir label text específico
-    rsi_text = "\nRSI: " + str.tostring(math.round(rsi, 1)) + (use_rsi_filter ? " (SOBREVENDA)" : "")
-    price_text = "\nPreço: R$ " + str.tostring(close, "#.##")
-    bb_mult_text = "\nBB Mult: " + str.tostring(possibility_bb_mult, "#.#")
-    trend_text = "\nTendência: BAIXA CONFIRMADA"
-    zone_text = "\nZona: BB EXTREMA INFERIOR"
-    label_text = "🟠 POSSÍVEL COMPRA" + trend_text + zone_text + bb_mult_text + rsi_text + price_text
-    
-    label.new(bar_index, low * 0.99, 
-             text=label_text,
-             style=label.style_label_up, 
-             textcolor=color.white, 
-             color=color.new(color.orange, 10),
-             size=size.small,
-             tooltip="Possibilidade de reversão em zona extrema")
+    stoch_txt = use_stoch_filter ? (stoch_oversold ? " + Stoch OS" : "") : ""
+    txt = "🟠 POSSÍVEL COMPRA\nRSI: " + str.tostring(math.round(rsi, 1)) + stoch_txt + "\nBB Mult: " + str.tostring(possibility_bb_mult, "#.#") + "\nR$ " + str.tostring(close, "#.##")
+    label.new(bar_index, low * 0.99, text=txt, style=label.style_label_up,
+              textcolor=color.white, color=color.new(color.orange, 10), size=size.small)
 
-// Label detalhado para sinais de possibilidade de venda
 if possibility_sell_signal and show_signals and show_detailed_labels
-    // Construir label text específico
-    rsi_text = "\nRSI: " + str.tostring(math.round(rsi, 1)) + (use_rsi_filter ? " (SOBRECOMPRA)" : "")
-    price_text = "\nPreço: R$ " + str.tostring(close, "#.##")
-    bb_mult_text = "\nBB Mult: " + str.tostring(possibility_bb_mult, "#.#")
-    trend_text = "\nTendência: ALTA CONFIRMADA"
-    zone_text = "\nZona: BB EXTREMA SUPERIOR"
-    label_text = "🔵 POSSÍVEL VENDA" + trend_text + zone_text + bb_mult_text + rsi_text + price_text
-    
-    label.new(bar_index, high * 1.01, 
-             text=label_text,
-             style=label.style_label_down, 
-             textcolor=color.white, 
-             color=color.new(color.blue, 10),
-             size=size.small,
-             tooltip="Possibilidade de reversão em zona extrema")
+    stoch_txt = use_stoch_filter ? (stoch_overbought ? " + Stoch OB" : "") : ""
+    txt = "🔵 POSSÍVEL VENDA\nRSI: " + str.tostring(math.round(rsi, 1)) + stoch_txt + "\nBB Mult: " + str.tostring(possibility_bb_mult, "#.#") + "\nR$ " + str.tostring(close, "#.##")
+    label.new(bar_index, high * 1.01, text=txt, style=label.style_label_down,
+              textcolor=color.white, color=color.new(color.blue, 10), size=size.small)
 
-// ============================= MARCAÇÕES ADICIONAIS ========================
+// =============================================================================================
+// STATUS TABLE
+// =============================================================================================
 
-// Linha vertical no sinal (para destaque)
-bgcolor(buy_signal and show_signals ? color.new(color.green, 90) : na, title="Compra BG")
-bgcolor(sell_signal and show_signals ? color.new(color.red, 90) : na, title="Venda BG")
+if show_table and barstate.islast
+    var table st = table.new(position.top_right, 2, 11,
+                             bgcolor=color.new(color.white, 20),
+                             border_width=2, border_color=color.new(color.blue, 0),
+                             frame_width=2,  frame_color=color.new(color.black, 0))
 
-// ============================= SUPORTE E RESISTÊNCIA ==========================
+    hbg = color.new(color.blue, 10)
+    bga = color.new(color.white, 10)
 
-// Linha de suporte e resistência (níveis já calculados acima)
-plot(show_levels ? support_level : na, 
-     "Suporte", 
-     color=color.new(color.green, 50), 
-     linewidth=1, 
-     style=plot.style_circles)
+    table.cell(st, 0, 0, "📊 STATUS",    text_color=color.white, text_size=size.normal, bgcolor=hbg)
+    table.cell(st, 1, 0, precision_level, text_color=color.white, text_size=size.normal, bgcolor=hbg)
 
-plot(show_levels ? resistance_level : na, 
-     "Resistência", 
-     color=color.new(color.red, 50), 
-     linewidth=1, 
-     style=plot.style_circles)
+    ema_s = ema_bullish_trend ? "📈 ALTA" : ema_bearish_trend ? "📉 BAIXA" : "➡️ NEUTRO"
+    ema_c = ema_bullish_trend ? color.new(color.green, 0) : ema_bearish_trend ? color.new(color.red, 0) : color.new(color.gray, 0)
+    table.cell(st, 0, 1, "EMA Trend", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 1, ema_s,       text_color=ema_c,       text_size=size.small, bgcolor=bga)
 
-// ============================= ALERTAS =====================================
+    rsi_c = rsi_os ? color.new(color.green, 0) : rsi_ob ? color.new(color.red, 0) : color.new(color.black, 0)
+    table.cell(st, 0, 2, "RSI",                            text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 2, str.tostring(math.round(rsi, 1)), text_color=rsi_c,       text_size=size.small, bgcolor=bga)
 
-// Configurar alertas
-alert_buy_msg = "🟢 Pro-Trader Elite: SINAL DE COMPRA confirmado!"
-alert_sell_msg = "🔴 Pro-Trader Elite: SINAL DE VENDA confirmado!"
-alert_possibility_buy_msg = "🟠 Pro-Trader Elite: POSSIBILIDADE DE COMPRA - Zona Extrema!"
-alert_possibility_sell_msg = "🔵 Pro-Trader Elite: POSSIBILIDADE DE VENDA - Zona Extrema!"
+    macd_s = macd_bullish ? "📈 BULL" : macd_bearish ? "📉 BEAR" : "➡️ NEUTRO"
+    macd_c = macd_bullish ? color.new(color.green, 0) : macd_bearish ? color.new(color.red, 0) : color.new(color.black, 0)
+    table.cell(st, 0, 3, "MACD", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 3, macd_s, text_color=macd_c,      text_size=size.small, bgcolor=bga)
 
-alertcondition(buy_signal, "Elite - Sinal de Compra", alert_buy_msg)
-alertcondition(sell_signal, "Elite - Sinal de Venda", alert_sell_msg)
-alertcondition(possibility_buy_signal, "Elite - Possibilidade Compra", alert_possibility_buy_msg)
-alertcondition(possibility_sell_signal, "Elite - Possibilidade Venda", alert_possibility_sell_msg)
+    adx_c = strong_trend ? color.new(color.green, 0) : color.new(color.orange, 0)
+    table.cell(st, 0, 4, "ADX",  text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 4, str.tostring(math.round(adx_val, 1)) + (strong_trend ? " ✓" : " Lat."), text_color=adx_c, text_size=size.small, bgcolor=bga)
 
-// ============================= PAINEL DE STATUS ============================
+    stoch_s = stoch_oversold ? "OS ↓" : stoch_overbought ? "OB ↑" : str.tostring(math.round(stoch_k, 1))
+    stoch_c = stoch_oversold ? color.new(color.green, 0) : stoch_overbought ? color.new(color.red, 0) : color.new(color.black, 0)
+    table.cell(st, 0, 5, "Stoch", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 5, stoch_s, text_color=stoch_c,     text_size=size.small, bgcolor=bga)
 
-// Função para mostrar status atual
-if barstate.islast and show_signals
-    var table status_table = table.new(position.top_right, 2, 8, 
-                                      bgcolor=color.new(color.white, 20), 
-                                      border_width=2,
-                                      border_color=color.new(color.blue, 0),
-                                      frame_width=2,
-                                      frame_color=color.new(color.black, 0))
-    
-    // Cabeçalho
-    table.cell(status_table, 0, 0, "📊 STATUS", 
-              text_color=color.white, 
-              text_size=size.normal, 
-              bgcolor=color.new(color.blue, 10))
-    
-    table.cell(status_table, 1, 0, precision_level, 
-              text_color=color.white, 
-              text_size=size.normal, 
-              bgcolor=color.new(color.blue, 10))
-    
-    // Indicadores
-    table.cell(status_table, 0, 1, "EMA Trend", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    ema_status = ema_bullish_trend ? "📈 ALTA" : ema_bearish_trend ? "📉 BAIXA" : "➡️ NEUTRO"
-    ema_color = ema_bullish_trend ? color.new(color.green, 0) : ema_bearish_trend ? color.new(color.red, 0) : color.new(color.gray, 0)
-    
-    table.cell(status_table, 1, 1, ema_status, 
-              text_color=ema_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 2, "RSI", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    rsi_value = str.tostring(math.round(rsi, 1))
-    rsi_color = rsi_oversold_condition ? color.new(color.green, 0) : rsi_overbought_condition ? color.new(color.red, 0) : color.new(color.black, 0)
-    
-    table.cell(status_table, 1, 2, rsi_value, 
-              text_color=rsi_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 3, "MACD", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    macd_status = macd_bullish ? "📈 BULL" : macd_bearish ? "📉 BEAR" : "➡️ NEUTRO"
-    macd_color = macd_bullish ? color.new(color.green, 0) : macd_bearish ? color.new(color.red, 0) : color.new(color.black, 0)
-    
-    table.cell(status_table, 1, 3, macd_status,
-              text_color=macd_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 4, "Volume", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    vol_status = vol_above_avg ? "🔥 ALTO" : "💤 BAIXO"
-    vol_color = vol_above_avg ? color.new(color.orange, 0) : color.new(color.gray, 0)
-    
-    table.cell(status_table, 1, 4, vol_status,
-              text_color=vol_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 5, "BB Status", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    bb_status = bb_squeeze ? "🤏 SQUEEZE" : "📏 EXPANSÃO"
-    bb_color = bb_squeeze ? color.new(color.yellow, 0) : color.new(color.blue, 0)
-    
-    table.cell(status_table, 1, 5, bb_status,
-              text_color=bb_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 6, "Sinal Atual", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    current_signal = buy_signal ? "🟢 COMPRA" : sell_signal ? "🔴 VENDA" : possibility_buy_signal ? "🟠 POSSÍVEL COMPRA" : possibility_sell_signal ? "🔵 POSSÍVEL VENDA" : "⚪ AGUARDAR"
-    signal_color = buy_signal ? color.new(color.green, 0) : sell_signal ? color.new(color.red, 0) : possibility_buy_signal ? color.new(color.orange, 0) : possibility_sell_signal ? color.new(color.blue, 0) : color.new(color.black, 0)
-    
-    table.cell(status_table, 1, 6, current_signal, 
-              text_color=signal_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    table.cell(status_table, 0, 7, "Candle", 
-              text_color=color.black, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
-    
-    candle_status = close > open ? "🟢 BULL" : close < open ? "🔴 BEAR" : "➡️ DOJI"
-    candle_color = close > open ? color.new(color.green, 0) : close < open ? color.new(color.red, 0) : color.new(color.black, 0)
-    
-    table.cell(status_table, 1, 7, candle_status, 
-              text_color=candle_color, 
-              text_size=size.small,
-              bgcolor=color.new(color.white, 10))
+    vol_s = vol_above_avg ? "🔥 ALTO" : "💤 BAIXO"
+    vol_c = vol_above_avg ? color.new(color.orange, 0) : color.new(color.gray, 0)
+    table.cell(st, 0, 6, "Volume", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 6, vol_s,    text_color=vol_c,       text_size=size.small, bgcolor=bga)
 
-// ============================= LEGENDAS =====================================
+    bb_s = bb_squeeze ? "🤏 SQUEEZE" : "📏 EXPANSÃO"
+    bb_c = bb_squeeze ? color.new(color.yellow, 0) : color.new(color.blue, 0)
+    table.cell(st, 0, 7, "BB Status", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 7, bb_s,        text_color=bb_c,        text_size=size.small, bgcolor=bga)
 
-// Legenda das cores dos candles (apenas uma vez)
-if barstate.islast and show_candle_colors
-    
-    // Construir legenda em partes para evitar erro de sintaxe
-    legend_header = "🎨 LEGENDA CORES (OTIMIZADA):\n"
-    legend_line1 = "🟢 Verde Forte: Sinal compra/Alta forte\n"
-    legend_line2 = "🟢 Verde: EMA9 > EMA21 + preço acima\n"
-    legend_line3 = "🔴 Vermelho Forte: Sinal venda/Baixa forte\n"
-    legend_line4 = "🔴 Vermelho: EMA9 < EMA21 + preço abaixo\n"
-    legend_line5 = "🟡 Amarelo: RSI sobrecomprado/vendido\n"
-    legend_line6 = "🔵 Azul: Consolidação próxima EMA21\n"
-    legend_line7 = "🟠 Laranja: Volume alto\n"
-    legend_line8 = "⚫ Cinza: Movimento lateral"
-    
-    legend_text = legend_header + legend_line1 + legend_line2 + legend_line3 + legend_line4 + legend_line5 + legend_line6 + legend_line7 + legend_line8
-    
-    var label legend_label = label.new(x=bar_index + 10, 
-                                      y=high, 
-                                      text=legend_text,
-                                      style=label.style_label_left, 
-                                      textcolor=color.black, 
-                                      color=color.new(color.white, 20),
-                                      size=size.small) 
+    sc_buy_c = buy_score >= 4 ? color.new(color.green, 0) : buy_score >= 3 ? color.new(color.lime, 30) : color.new(color.black, 0)
+    table.cell(st, 0, 8, "Score BUY",               text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 8, str.tostring(buy_score) + "/5", text_color=sc_buy_c, text_size=size.small, bgcolor=bga)
+
+    sig_s = buy_signal ? "🟢 COMPRA" : sell_signal ? "🔴 VENDA" : possibility_buy_signal ? "🟠 POSSÍVEL COMPRA" : possibility_sell_signal ? "🔵 POSSÍVEL VENDA" : squeeze_buy_setup ? "⭐ SQ BUY" : squeeze_sell_setup ? "⭐ SQ SELL" : "⚪ AGUARDAR"
+    sig_c = buy_signal ? color.new(color.green, 0) : sell_signal ? color.new(color.red, 0) : possibility_buy_signal ? color.new(color.orange, 0) : possibility_sell_signal ? color.new(color.blue, 0) : color.new(color.black, 0)
+    table.cell(st, 0, 9, "Sinal Atual", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 9, sig_s,         text_color=sig_c,       text_size=size.small, bgcolor=bga)
+
+    can_s = close > open ? "🟢 BULL" : close < open ? "🔴 BEAR" : "➡️ DOJI"
+    can_c = close > open ? color.new(color.green, 0) : close < open ? color.new(color.red, 0) : color.new(color.black, 0)
+    table.cell(st, 0, 10, "Candle", text_color=color.black, text_size=size.small, bgcolor=bga)
+    table.cell(st, 1, 10, can_s,    text_color=can_c,       text_size=size.small, bgcolor=bga)
+
+// =============================================================================================
+// ALERT CONDITIONS
+// =============================================================================================
+
+_t    = syminfo.ticker
+_rsi  = str.tostring(math.round(rsi, 1))
+_adx  = str.tostring(math.round(adx_val, 1))
+_px   = str.tostring(close, "#.##")
+_bsc  = str.tostring(buy_score)
+_ssc  = str.tostring(sell_score)
+_vol  = vol_above_avg ? "✓" : "✗"
+_prec = precision_level
+
+// Entradas
+alertcondition(buy_signal,
+     title="PTB3 — Sinal de Compra",
+     message="🟢 COMPRA " + _prec + " " + _t + " | Score:" + _bsc + "/5 | RSI:" + _rsi + " | ADX:" + _adx + " | Vol:" + _vol + " | R$" + _px)
+
+alertcondition(sell_signal,
+     title="PTB3 — Sinal de Venda",
+     message="🔴 VENDA " + _prec + " " + _t + " | Score:" + _ssc + "/5 | RSI:" + _rsi + " | ADX:" + _adx + " | Vol:" + _vol + " | R$" + _px)
+
+// Possibilidades
+alertcondition(possibility_buy_signal,
+     title="PTB3 — Possibilidade Compra",
+     message="🟠 POSSÍVEL COMPRA " + _t + " | RSI:" + _rsi + " | BB Ext " + str.tostring(possibility_bb_mult, "#.#") + "x | R$" + _px)
+
+alertcondition(possibility_sell_signal,
+     title="PTB3 — Possibilidade Venda",
+     message="🔵 POSSÍVEL VENDA " + _t + " | RSI:" + _rsi + " | BB Ext " + str.tostring(possibility_bb_mult, "#.#") + "x | R$" + _px)
+
+// Squeeze
+alertcondition(squeeze_buy_setup,
+     title="PTB3 — Squeeze BUY Setup",
+     message="⭐ SQUEEZE BUY " + _t + " | BB comprimida + cross + volume | R$" + _px)
+
+alertcondition(squeeze_sell_setup,
+     title="PTB3 — Squeeze SELL Setup",
+     message="⭐ SQUEEZE SELL " + _t + " | BB comprimida + cross + volume | R$" + _px)
+
+// Saídas
+alertcondition(exit_buy_signal,
+     title="PTB3 — Saída Compra (Stop)",
+     message="⚠️ SAÍDA COMPRA " + _t + " | EMA9 cruzou para baixo | R$" + _px)
+
+alertcondition(exit_sell_signal,
+     title="PTB3 — Saída Venda (Stop)",
+     message="⚠️ SAÍDA VENDA " + _t + " | EMA9 cruzou para cima | R$" + _px)
+
+alertcondition(bb_squeeze_broke,
+     title="PTB3 — BB Squeeze Rompeu",
+     message="🔥 BB SQUEEZE ROMPEU " + _t + " | Expansão com volume! | R$" + _px)

@@ -1,0 +1,396 @@
+//@version=6
+indicator("Pro-Trader Crypto Elite", shorttitle="PTCE", overlay=true)
+
+// ================================================================================================
+// 🚀 PRO-TRADER CRYPTO ELITE
+// Score 0-5: EMA crossover · RSI · MACD · Volume · ADX
+// Sinais: FORTE (≥4) · NORMAL (≥3) · WATCH (suporte/resistência) · GRM (ciclo Bitcoin)
+// ================================================================================================
+
+// === EXIBIÇÃO ===
+var g_display = "📊 EXIBIÇÃO"
+showPatterns  = input.bool(false, "Padrões de Candle",              group=g_display)
+showBMSB      = input.bool(false, "Bull Market Support Band",       group=g_display)
+showEMAs      = input.bool(true,  "EMAs",                           group=g_display)
+showEMA20     = input.bool(true,  "EMA 20",  inline="emas",         group=g_display)
+showEMA50     = input.bool(true,  "EMA 50",  inline="emas",         group=g_display)
+showEMA100    = input.bool(false, "EMA 100", inline="emas",         group=g_display)
+showEMA120    = input.bool(false, "EMA 120", inline="emas",         group=g_display)
+showEMA200    = input.bool(true,  "EMA 200", inline="emas",         group=g_display)
+showEMA200adj = input.bool(true,  "EMA 200 Ajustada",               group=g_display)
+ema200_factor = input.float(0.7,  "Fator EMA 200 Ajustada",        group=g_display, minval=0.1, maxval=2.0, step=0.01)
+showBB        = input.bool(true,  "Bandas de Bollinger",            group=g_display)
+showBBBasis   = input.bool(false, "BB Basis",                       group=g_display)
+bbLength      = input.int(20,     "Período BB",                     group=g_display)
+bbMult        = input.float(2.5,  "Desvio Padrão BB",               group=g_display)
+srcBB         = input.source(close, "Fonte BB",                     group=g_display)
+showVWAP      = input.bool(false, "VWAP",                           group=g_display)
+showGRM       = input.bool(false, "Golden Ratio Multiplier + Pi Cycle", group=g_display)
+showTable     = input.bool(true,  "Tabela de Status",               group=g_display)
+
+// === RSI ===
+var g_rsi     = "⚡ RSI"
+rsiLen        = input.int(14, "Período RSI",   group=g_rsi, minval=1)
+rsiOverbought = input.int(70, "Sobrecomprado", group=g_rsi, minval=60, maxval=90)
+rsiOversold   = input.int(30, "Sobrevendido",  group=g_rsi, minval=10, maxval=40)
+
+// === MACD ===
+var g_macd    = "📊 MACD"
+macdFast      = input.int(12, "Rápido", group=g_macd, minval=1)
+macdSlow      = input.int(26, "Lento",  group=g_macd, minval=1)
+macdSig       = input.int(9,  "Sinal",  group=g_macd, minval=1)
+
+// === ADX ===
+var g_adx     = "📐 FORÇA (ADX)"
+adxLen        = input.int(14, "Período ADX", group=g_adx, minval=1)
+adxThreshold  = input.int(20, "Limiar ADX",  group=g_adx, minval=10, maxval=50,
+                            tooltip="Abaixo deste valor = mercado lateral (sinal FORTE filtrado)")
+
+// === VOLUME ===
+var g_vol     = "📦 VOLUME"
+volMaLen      = input.int(20,   "Período Média",  group=g_vol, minval=1)
+volMinRatio   = input.float(1.2, "Ratio Mínimo", group=g_vol, minval=1.0, step=0.1,
+                             tooltip="1.2 = volume 20% acima da média")
+
+// === SINAIS ===
+var g_signals = "🎯 SINAIS"
+min_no_cross  = input.int(30, "Mín. Candles sem Cruzamento", group=g_signals, minval=5, maxval=100)
+scoreStrong   = input.int(4,  "Score FORTE (≥)",  group=g_signals, minval=3, maxval=5,
+                             tooltip="Score mínimo para sinal FORTE (máx 5)")
+scoreNormal   = input.int(3,  "Score NORMAL (≥)", group=g_signals, minval=2, maxval=4)
+
+// =============================================================================================
+// CÁLCULOS
+// =============================================================================================
+
+volMA         = ta.sma(volume, volMaLen)
+volRatio      = volume / math.max(volMA, 1)
+vol_ok        = volRatio >= volMinRatio
+candleBody    = math.abs(close - open)
+candleRange   = high - low
+upperWick     = high - math.max(open, close)
+lowerWick     = math.min(open, close) - low
+
+ema20  = ta.ema(close, 20)
+ema50  = ta.ema(close, 50)
+ema100 = ta.ema(close, 100)
+ema120 = ta.ema(close, 120)
+ema200 = ta.ema(close, 200)
+ema200_adj = ema200 * ema200_factor
+
+basis = ta.sma(srcBB, bbLength)
+dev   = bbMult * ta.stdev(srcBB, bbLength)
+upper = basis + dev
+lower = basis - dev
+
+rsi    = ta.rsi(close, rsiLen)
+rsi_os = rsi < rsiOversold
+rsi_ob = rsi > rsiOverbought
+
+[macd_line, macd_sig_line, macd_hist] = ta.macd(close, macdFast, macdSlow, macdSig)
+macd_bull = macd_line > macd_sig_line and macd_hist > macd_hist[1]
+macd_bear = macd_line < macd_sig_line and macd_hist < macd_hist[1]
+
+[di_plus, di_minus, adx_val] = ta.dmi(adxLen, adxLen)
+strong_trend = adx_val > adxThreshold
+
+// GRM — sempre calculado (request.security não pode ser condicional)
+phi     = 1.618
+sqrtPhi = math.sqrt(phi)
+ma350   = request.security(syminfo.tickerid, "D", ta.sma(close, 350))
+ma111   = request.security(syminfo.tickerid, "D", ta.sma(close, 111))
+level1  = ma350 * phi * sqrtPhi
+level2  = ma350 * phi
+level3  = ma350 * sqrtPhi
+level4  = ma350
+level5  = ma350 / sqrtPhi
+level6  = ma350 / phi
+level7  = ma350 / (phi * sqrtPhi)
+ma350x2 = ma350 * 2
+
+// BMSB — sempre calculado
+smaBMSB = ta.sma(close, 20)
+emaBMSB = ta.ema(close, 21)
+outSma  = request.security(syminfo.tickerid, "W", smaBMSB)
+outEma  = request.security(syminfo.tickerid, "W", emaBMSB)
+
+// =============================================================================================
+// LÓGICA DE SINAIS
+// =============================================================================================
+
+ema20_up       = ema20 > ema50
+btc_abaixo_200 = close < ema200
+grm2_above     = close > level2
+bb_low_touch   = low  <= lower
+bb_high_touch  = high >= upper
+cross_up       = ta.crossover(ema20,  ema50)
+cross_down     = ta.crossunder(ema20, ema50)
+
+no_cross_in_period(lb) =>
+    no_bull = true
+    no_bear = true
+    for i = 1 to lb
+        if ema20[i] > ema50[i] and ema20[i + 1] <= ema50[i + 1]
+            no_bull := false
+        if ema20[i] < ema50[i] and ema20[i + 1] >= ema50[i + 1]
+            no_bear := false
+    no_bull and no_bear
+
+no_cross = no_cross_in_period(min_no_cross)
+
+// Score 0-5
+buy_score  = (cross_up   ? 1 : 0) + (rsi_os ? 1 : 0) + (macd_bull ? 1 : 0) + (vol_ok ? 1 : 0) + (strong_trend ? 1 : 0)
+sell_score = (cross_down ? 1 : 0) + (rsi_ob ? 1 : 0) + (macd_bear ? 1 : 0) + (vol_ok ? 1 : 0) + (strong_trend ? 1 : 0)
+
+buy_strong  = cross_up   and no_cross and buy_score  >= scoreStrong
+buy_normal  = cross_up   and no_cross and buy_score  >= scoreNormal and buy_score  < scoreStrong
+sell_strong = cross_down and no_cross and sell_score >= scoreStrong
+sell_normal = cross_down and no_cross and sell_score >= scoreNormal and sell_score < scoreStrong
+
+// Watch
+ema_prox     = math.abs(ema20 - ema50)
+ema_prox_ant = math.abs(ema20[1] - ema50[1])
+emas_prox    = ema_prox < ema_prox_ant
+prox_longe   = 0.08 * close
+prox_medio   = 0.04 * close
+prox_perto   = 0.02 * close
+
+watch_buy    = btc_abaixo_200 and bb_low_touch  and close > close[1]
+watch_sell   = ema20_up       and bb_high_touch and close < close[1]
+watch_buy_g7 = close < level7
+watch_sell_g1 = high > level1 and high > ema200_adj
+
+// =============================================================================================
+// PADRÕES DE CANDLE
+// =============================================================================================
+
+isHammer         = lowerWick > 2 * candleBody and upperWick < candleBody
+isInvertedHammer = upperWick > 2 * candleBody and lowerWick < candleBody
+bullishEngulfing = close > open and close[1] < open[1] and open < close[1] and close > open[1]
+bearishEngulfing = close < open and close[1] > open[1] and open > close[1] and close < open[1]
+isDoji           = candleRange > 0 and candleBody / candleRange < 0.1
+isShootingStar   = upperWick > 2 * candleBody and lowerWick < candleBody and close < open
+isPiercingLine   = close > open and open < close[1] and close > (open[1] + close[1]) / 2 and close[1] < open[1]
+isDarkCloud      = close < open and open > close[1] and close < (open[1] + close[1]) / 2 and close[1] > open[1]
+isBigCandle      = candleRange > 2.0 * ta.sma(candleRange, 3)
+
+// =============================================================================================
+// COR DOS CANDLES
+// =============================================================================================
+
+is_blue_c   = (btc_abaixo_200 and bb_low_touch) or (ema20_up and bb_high_touch)
+is_green_c  = buy_strong or buy_normal
+is_red_c    = sell_strong or sell_normal
+is_yellow_c = grm2_above or btc_abaixo_200
+
+candle_color  = is_blue_c ? color.blue : is_green_c ? color.green : is_red_c ? color.red : is_yellow_c ? color.yellow : color.white
+ema20_color   = ema20_up ? color.green : color.red
+ema50_color   = ema20_up ? color.green : color.red
+
+// =============================================================================================
+// BOLINHAS GRM
+// =============================================================================================
+
+bl_r  = high > level1
+bl_g  = close < level7
+bl_o  = close < level6 and btc_abaixo_200
+bl_y2 = high > level2 and high <= level1
+bl_y6 = close < level6 and close >= level7
+bl_ye = btc_abaixo_200 and close >= level6
+
+bool   bl_show   = false
+string bl_txt    = na
+color  bl_cor    = na
+color  bl_txtcor = na
+
+if bl_r
+    bl_show   := true,  bl_txt := "GRM1",       bl_cor := color.red,    bl_txtcor := color.white
+else if bl_g
+    bl_show   := true,  bl_txt := "GRM7",       bl_cor := color.green,  bl_txtcor := color.white
+else if bl_o
+    bl_show   := true,  bl_txt := "GRM6+EMA200",bl_cor := color.orange, bl_txtcor := color.black
+else if bl_y2
+    bl_show   := true,  bl_txt := "GRM2",       bl_cor := color.yellow, bl_txtcor := color.black
+else if bl_y6
+    bl_show   := true,  bl_txt := "GRM6",       bl_cor := color.yellow, bl_txtcor := color.black
+else if bl_ye
+    bl_show   := true,  bl_txt := "EMA200",     bl_cor := color.yellow, bl_txtcor := color.black
+
+// =============================================================================================
+// PLOTS
+// =============================================================================================
+
+smaPlot = plot(showBMSB ? outSma : na, color=color.new(color.red,   0), title="20w SMA BMSB")
+emaPlot = plot(showBMSB ? outEma : na, color=color.new(color.green, 0), title="21w EMA BMSB")
+fill(smaPlot, emaPlot, color=showBMSB ? color.new(color.orange, 75) : na, fillgaps=true)
+
+plot(showEMAs and showEMA20  ? ema20  : na, title="EMA 20",  color=ema20_color)
+plot(showEMAs and showEMA50  ? ema50  : na, title="EMA 50",  color=ema50_color)
+plot(showEMAs and showEMA100 ? ema100 : na, title="EMA 100", color=color.orange)
+plot(showEMAs and showEMA120 ? ema120 : na, title="EMA 120", color=color.teal)
+plot(showEMAs and showEMA200 ? ema200 : na, title="EMA 200", color=color.yellow)
+plot(showEMA200adj ? ema200     : na, title="EMA 200 (base)", color=color.new(color.purple,  0), linewidth=2)
+plot(showEMA200adj ? ema200_adj : na, title="EMA 200 Ajust.", color=color.new(color.purple, 60), linewidth=2, style=plot.style_linebr)
+
+pBasis = plot(showBB and showBBBasis ? basis : na, "BB Basis",    color=color.blue)
+pUpper = plot(showBB ? upper : na,                 "BB Superior", color=color.red)
+pLower = plot(showBB ? lower : na,                 "BB Inferior", color=color.green)
+fill(pUpper, pLower, title="BB Background", color=showBB ? color.rgb(33, 150, 243, 90) : na)
+
+vwap = ta.vwap
+plot(showVWAP ? vwap : na, title="VWAP", color=color.new(#17d985, 0), linewidth=2)
+
+plot(showGRM ? level1  : na, color=color.new(#FF3D3D,      0), title="GRM Level 1",               linewidth=1)
+plot(showGRM ? level2  : na, color=color.new(#FF8C1A,     20), title="GRM Level 2",               linewidth=1)
+plot(showGRM ? level3  : na, color=color.new(#D4AF37,     40), title="GRM Level 3",               linewidth=1)
+plot(showGRM ? level4  : na, color=color.new(color.white, 60), title="GRM Base (SMA 350)",        linewidth=1)
+plot(showGRM ? level5  : na, color=color.new(#22AABB,     40), title="GRM Level 5",               linewidth=1)
+plot(showGRM ? level6  : na, color=color.new(#228877,     20), title="GRM Level 6",               linewidth=1)
+plot(showGRM ? level7  : na, color=color.new(#00B050,      0), title="GRM Level 7",               linewidth=1)
+plot(showGRM ? ma111   : na, color=color.new(#0bbdee,     60), title="111 DMA (Pi Cycle)",        linewidth=1)
+plot(showGRM ? ma350x2 : na, color=color.new(#0bbdee,     60), title="350 DMA x2 (Pi Cycle Top)", linewidth=1)
+
+// =============================================================================================
+// SHAPES
+// =============================================================================================
+
+plotshape(buy_strong,  title="COMPRA FORTE",  location=location.belowbar,
+          color=color.new(color.lime,  0), style=shape.triangleup,   size=size.large,
+          text="▲ BUY", textcolor=color.white)
+plotshape(buy_normal,  title="COMPRA",        location=location.belowbar,
+          color=color.new(color.green, 0), style=shape.triangleup,   size=size.normal,
+          text="BUY",   textcolor=color.white)
+plotshape(sell_strong, title="VENDA FORTE",   location=location.abovebar,
+          color=color.new(color.red,   0), style=shape.triangledown, size=size.large,
+          text="▼ SELL", textcolor=color.white)
+plotshape(sell_normal, title="VENDA",         location=location.abovebar,
+          color=color.new(#CC0000,     0), style=shape.triangledown, size=size.normal,
+          text="SELL",  textcolor=color.white)
+
+plotshape(watch_buy  and not emas_prox,
+     title="Watch Buy",     location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY",    textcolor=color.white)
+plotshape(watch_buy  and emas_prox and ema_prox <= prox_longe and ema_prox > prox_medio,
+     title="Watch Buy !",   location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!",   textcolor=color.white)
+plotshape(watch_buy  and emas_prox and ema_prox <= prox_medio and ema_prox > prox_perto,
+     title="Watch Buy !!",  location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!!",  textcolor=color.yellow)
+plotshape(watch_buy  and emas_prox and ema_prox <= prox_perto,
+     title="Watch Buy !!!",  location=location.belowbar, color=color.blue, style=shape.triangleup, size=size.small, text="WATCH BUY!!!", textcolor=color.yellow)
+
+plotshape(watch_sell and not emas_prox,
+     title="Watch Sell",    location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL",    textcolor=color.white)
+plotshape(watch_sell and emas_prox and ema_prox <= prox_longe and ema_prox > prox_medio,
+     title="Watch Sell !",  location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!",   textcolor=color.white)
+plotshape(watch_sell and emas_prox and ema_prox <= prox_medio and ema_prox > prox_perto,
+     title="Watch Sell !!", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!",  textcolor=color.yellow)
+plotshape(watch_sell and emas_prox and ema_prox <= prox_perto,
+     title="Watch Sell !!!", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!!", textcolor=color.yellow)
+
+plotshape(watch_buy_g7,  title="Watch Buy GRM7",  location=location.belowbar, color=color.blue, style=shape.triangleup,   size=size.small, text="WATCH BUY!!!!",  textcolor=color.yellow)
+plotshape(watch_sell_g1, title="Watch Sell GRM1", location=location.abovebar, color=color.blue, style=shape.triangledown, size=size.small, text="WATCH SELL!!!!", textcolor=color.yellow)
+
+plotshape(bl_show and bl_txt == "GRM1",         title="GRM1",        location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="GRM1",        textcolor=bl_txtcor)
+plotshape(bl_show and bl_txt == "GRM7",         title="GRM7",        location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="GRM7",        textcolor=bl_txtcor)
+plotshape(bl_show and bl_txt == "GRM6+EMA200",  title="GRM6+EMA200", location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="GRM6+EMA200", textcolor=bl_txtcor)
+plotshape(bl_show and bl_txt == "GRM2",         title="GRM2",        location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="GRM2",        textcolor=bl_txtcor)
+plotshape(bl_show and bl_txt == "GRM6",         title="GRM6",        location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="GRM6",        textcolor=bl_txtcor)
+plotshape(bl_show and bl_txt == "EMA200",       title="EMA200",      location=location.belowbar, color=bl_cor, style=shape.circle, size=size.tiny, text="EMA200",      textcolor=bl_txtcor)
+
+barcolor(candle_color, title="Cor do Candle")
+
+// =============================================================================================
+// STATUS TABLE
+// =============================================================================================
+
+if showTable and barstate.islast
+    var table t = table.new(position.top_right, 2, 10,
+                            bgcolor=color.new(color.black, 10),
+                            border_width=1, border_color=color.new(color.gray, 60),
+                            frame_width=2,  frame_color=color.new(color.blue, 0))
+
+    hbg  = color.new(color.navy, 20)
+    bga  = color.new(color.black, 30)
+    bgb  = color.new(color.black, 40)
+
+    table.cell(t, 0, 0, "🚀 PTCE",      text_color=color.white,  text_size=size.small, bgcolor=hbg)
+    table.cell(t, 1, 0, syminfo.ticker,  text_color=color.yellow, text_size=size.small, bgcolor=hbg)
+
+    rsi_c = rsi_os ? color.lime : rsi_ob ? color.red : color.white
+    table.cell(t, 0, 1, "RSI",   text_color=color.gray, text_size=size.small, bgcolor=bga)
+    table.cell(t, 1, 1, str.tostring(math.round(rsi, 1)) + (rsi_os ? " OS" : rsi_ob ? " OB" : ""), text_color=rsi_c, text_size=size.small, bgcolor=bga)
+
+    macd_c = macd_bull ? color.lime : macd_bear ? color.red : color.white
+    table.cell(t, 0, 2, "MACD",  text_color=color.gray, text_size=size.small, bgcolor=bgb)
+    table.cell(t, 1, 2, macd_bull ? "BULL ↑" : macd_bear ? "BEAR ↓" : "NEUTRO", text_color=macd_c, text_size=size.small, bgcolor=bgb)
+
+    adx_c = strong_trend ? color.lime : color.orange
+    table.cell(t, 0, 3, "ADX",   text_color=color.gray, text_size=size.small, bgcolor=bga)
+    table.cell(t, 1, 3, str.tostring(math.round(adx_val, 1)) + (strong_trend ? " ✓" : " Lat."), text_color=adx_c, text_size=size.small, bgcolor=bga)
+
+    vol_c = vol_ok ? color.lime : color.gray
+    table.cell(t, 0, 4, "Volume", text_color=color.gray, text_size=size.small, bgcolor=bgb)
+    table.cell(t, 1, 4, str.tostring(volRatio, "#.##") + "x" + (vol_ok ? " ✓" : ""), text_color=vol_c, text_size=size.small, bgcolor=bgb)
+
+    ema_c = ema20_up ? color.lime : color.red
+    table.cell(t, 0, 5, "EMA Trend", text_color=color.gray, text_size=size.small, bgcolor=bga)
+    table.cell(t, 1, 5, ema20_up ? "ALTA ↑" : "BAIXA ↓", text_color=ema_c, text_size=size.small, bgcolor=bga)
+
+    grm_c = bl_show ? bl_cor : color.new(color.white, 50)
+    table.cell(t, 0, 6, "GRM",    text_color=color.gray, text_size=size.small, bgcolor=bgb)
+    table.cell(t, 1, 6, bl_show ? bl_txt : "—", text_color=grm_c, text_size=size.small, bgcolor=bgb)
+
+    sc_c = buy_score >= scoreStrong ? color.lime : buy_score >= scoreNormal ? color.green : color.new(color.white, 50)
+    table.cell(t, 0, 7, "Score BUY",  text_color=color.gray, text_size=size.small, bgcolor=bga)
+    table.cell(t, 1, 7, str.tostring(buy_score) + "/5", text_color=sc_c, text_size=size.small, bgcolor=bga)
+
+    ss_c = sell_score >= scoreStrong ? color.red : sell_score >= scoreNormal ? color.new(#CC0000, 0) : color.new(color.white, 50)
+    table.cell(t, 0, 8, "Score SELL", text_color=color.gray, text_size=size.small, bgcolor=bgb)
+    table.cell(t, 1, 8, str.tostring(sell_score) + "/5", text_color=ss_c, text_size=size.small, bgcolor=bgb)
+
+    sig_l = buy_strong ? "⬆⬆ FORTE" : buy_normal ? "⬆ BUY" : sell_strong ? "⬇⬇ FORTE" : sell_normal ? "⬇ SELL" : watch_buy ? "👀 W.BUY" : watch_sell ? "👀 W.SELL" : "— AGUARDAR"
+    sig_c = (buy_strong or buy_normal) ? color.lime : (sell_strong or sell_normal) ? color.red : (watch_buy or watch_sell) ? color.blue : color.new(color.white, 50)
+    table.cell(t, 0, 9, "Sinal", text_color=color.gray, text_size=size.small, bgcolor=hbg)
+    table.cell(t, 1, 9, sig_l,   text_color=sig_c,      text_size=size.small, bgcolor=hbg)
+
+// =============================================================================================
+// ALERT CONDITIONS
+// =============================================================================================
+
+_t   = syminfo.ticker
+_rsi = str.tostring(math.round(rsi, 1))
+_vol = str.tostring(volRatio, "#.##")
+_px  = str.tostring(close, "#.##")
+_adx = str.tostring(math.round(adx_val, 1))
+_bsc = str.tostring(buy_score)
+_ssc = str.tostring(sell_score)
+
+alertcondition(buy_strong,
+     title="PTCE — Compra FORTE",
+     message="⬆⬆ COMPRA FORTE " + _t + " | Score:" + _bsc + "/5 | RSI:" + _rsi + " | ADX:" + _adx + " | Vol:" + _vol + "x | " + _px)
+
+alertcondition(buy_normal,
+     title="PTCE — Compra",
+     message="⬆ COMPRA " + _t + " | Score:" + _bsc + "/5 | RSI:" + _rsi + " | Vol:" + _vol + "x | " + _px)
+
+alertcondition(sell_strong,
+     title="PTCE — Venda FORTE",
+     message="⬇⬇ VENDA FORTE " + _t + " | Score:" + _ssc + "/5 | RSI:" + _rsi + " | ADX:" + _adx + " | Vol:" + _vol + "x | " + _px)
+
+alertcondition(sell_normal,
+     title="PTCE — Venda",
+     message="⬇ VENDA " + _t + " | Score:" + _ssc + "/5 | RSI:" + _rsi + " | Vol:" + _vol + "x | " + _px)
+
+alertcondition(watch_buy,
+     title="PTCE — Watch Buy",
+     message="👀 WATCH BUY " + _t + " | BB Inf + EMA200 | RSI:" + _rsi + " | " + _px)
+
+alertcondition(watch_sell,
+     title="PTCE — Watch Sell",
+     message="👀 WATCH SELL " + _t + " | BB Sup + EMA20 acima | RSI:" + _rsi + " | " + _px)
+
+alertcondition(watch_buy_g7,
+     title="PTCE — Watch Buy GRM7 EXTREMO",
+     message="🟢🟢 GRM7 EXTREMO " + _t + " | Zona acumulação histórica | " + _px)
+
+alertcondition(watch_sell_g1,
+     title="PTCE — Watch Sell GRM1 EXTREMO",
+     message="🔴🔴 GRM1 EXTREMO " + _t + " | Zona distribuição histórica | " + _px)

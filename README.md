@@ -1,174 +1,42 @@
-# Pro-Trader: Estratégia de Swing Trading para Criptomoedas
+# Pro-Trader
 
-## 🎯 Visão Geral
+Ferramentas pessoais de análise financeira: ações B3, FIIs, Tesouro Direto, cripto e TradingView.
 
-Este projeto implementa uma estratégia completa de swing trading otimizada para criptomoedas usando Pine Script no TradingView. A estratégia é focada em identificar os melhores pontos de entrada e saída para operações de médio prazo, minimizando perdas e maximizando ganhos.
+## Scripts Pine (TradingView)
 
-## 📊 Características da Estratégia
+| Arquivo | Mercado | Indicadores |
+|---|---|---|
+| `Pro-Trader Brazilian Elite.pine` | Ações B3 | Triple EMA 9/21/50 · RSI · MACD · ADX · Stochastic · BB · Squeeze · S/R |
+| `Pro-Trader Crypto Elite.pine` | Cripto (BTC-focused) | EMA 20/50/200 · RSI · MACD · ADX · GRM · Pi Cycle · BMSB · VWAP |
 
-### ✅ **Foco em Swing Trading**
-- Operações de médio prazo (dias a semanas)
-- Identificação de reversões de tendência
-- Evita operações em mercados laterais
+Ambos com score de confluência 0-5, tabela de status e alertas completos.
 
-### 🔍 **Indicadores Múltiplos**
-- **RSI (14 períodos)** - Identifica sobrecompra/sobrevenda
-- **MACD (12,26,9)** - Confirmação de momentum
-- **Bollinger Bands (20,2)** - Volatilidade e reversões
-- **Volume Profile** - Confirmação de força
-- **Médias Móveis (20,50,200)** - Tendência de longo prazo
-- **ATR** - Stop loss dinâmico
+## Comandos de Análise
 
-### 🎯 **Lógica de Entrada (Compra)**
-1. RSI < 30 (sobrevendido)
-2. MACD cruzando para cima
-3. Preço na banda inferior de Bollinger
-4. Volume 1.5x acima da média
-5. Tendência bullish (EMA 20 > EMA 50 > EMA 200)
-6. Preço próximo ao suporte
-
-### 🚪 **Lógica de Saída (Venda)**
-1. **Take Profit:** 2:1 risk/reward ratio
-2. **Stop Loss:** Baseado em ATR (2x)
-3. **Sinal Manual:** RSI > 70 + MACD cruzando para baixo
-
-## 📁 Estrutura do Projeto
-
-```
-pro-trader/
-├── step-by-step/           # Documentação de desenvolvimento
-│   ├── README.md          # Visão geral do projeto
-│   └── etapa-1-estrategia-base.md
-├── pine-scripts/          # Scripts Pine Script
-│   ├── swing-strategy.pine # Estratégia principal
-│   ├── indicators.pine     # Indicadores customizados
-│   └── backtest.pine       # Script de backtest
-├── analysis/              # Análises e relatórios
-└── README.md             # Este arquivo
+```bash
+bash run.sh scripts/fetch_stock.py WEGE3.SA   # OHLCV + técnicos + fundamentals
+bash run.sh scripts/fetch_macro.py            # Selic, CDI, IPCA, BRL/USD (BCB)
+bash run.sh scripts/fetch_news.py WEGE3.SA    # Google News PT-BR
+bash run.sh scripts/screen_tickers.py         # Screening B3
 ```
 
-## 🚀 Como Usar
+## Slash Commands (Claude Code)
 
-### 1. **Estratégia Principal** (`swing-strategy.pine`)
-- Copie o código para o Pine Editor do TradingView
-- Aplique em qualquer par de criptomoedas
-- Configure os parâmetros conforme sua preferência
-- Ative os alertas para receber notificações
+| Comando | Descrição |
+|---|---|
+| `/pro-trader` | Analista financeiro sênior — análise livre |
+| `/b3:analyze TICKER.SA` | Análise completa (3 agentes) |
+| `/b3:swarm TICKER.SA` | Ultra-análise (12 agentes em 3 ondas) |
+| `/b3:screen` | Screening ~60 tickers B3 |
+| `/b3:portfolio WEGE3,ITUB3 10000` | Montar carteira |
+| `/b3:macro` | Snapshot macro BR |
 
-### 2. **Indicadores Customizados** (`indicators.pine`)
-- Use como indicador separado
-- Fornece análise detalhada de múltiplos indicadores
-- Mostra sinais de reversão extremos
+## Setup
 
-### 3. **Backtest** (`backtest.pine`)
-- Teste a estratégia em dados históricos
-- Configure período de teste e capital inicial
-- Analise métricas de performance
+```bash
+bash setup.sh   # cria .venv e instala dependências (primeira vez)
+```
 
-## ⚙️ Configurações Recomendadas
+## MCP
 
-### **Para Criptomoedas Voláteis (BTC, ETH)**
-- RSI Sobrevendido: 25
-- RSI Sobrecomprado: 75
-- Stop Loss ATR: 2.5
-- Take Profit ATR: 5.0
-
-### **Para Altcoins**
-- RSI Sobrevendido: 20
-- RSI Sobrecomprado: 80
-- Stop Loss ATR: 3.0
-- Take Profit ATR: 6.0
-
-## 📈 Métricas de Performance Esperadas
-
-- **Taxa de Acerto:** 60-70%
-- **Risk/Reward Ratio:** 1:2 a 1:3
-- **Profit Factor:** > 1.5
-- **Max Drawdown:** < 20%
-
-## ⚠️ Gerenciamento de Risco
-
-### **Regras Importantes:**
-1. **Nunca arrisque mais de 2% do capital por trade**
-2. **Sempre use stop loss**
-3. **Não force entradas em mercados laterais**
-4. **Confirme sinais com múltiplos timeframes**
-5. **Monitore o volume para confirmação**
-
-### **Filtros de Mercado:**
-- Evite operar em mercados laterais
-- Confirme tendência com timeframes maiores
-- Verifique volume mínimo antes de entrar
-
-## 🔔 Alertas e Notificações
-
-A estratégia inclui alertas automáticos para:
-- Sinais de compra
-- Sinais de venda
-- Condições extremas de mercado
-- Breakouts de suporte/resistência
-
-## 📊 Análise de Mercado
-
-### **Condições Ideais para Swing Trading:**
-- Mercado em tendência definida
-- Volatilidade moderada a alta
-- Volume consistente
-- Liquidez adequada
-
-### **Condições a Evitar:**
-- Mercados laterais (sideways)
-- Baixa volatilidade
-- Volume muito baixo
-- Notícias importantes pendentes
-
-## 🛠️ Personalização
-
-### **Ajuste os Parâmetros:**
-- Períodos dos indicadores
-- Níveis de sobrecompra/sobrevenda
-- Tamanho do stop loss e take profit
-- Filtros de volume
-
-### **Adicione Filtros:**
-- Análise de correlação com BTC
-- Indicadores de sentimento
-- Filtros de notícias
-- Análise de on-chain data
-
-## 📚 Recursos Adicionais
-
-### **Indicadores Complementares:**
-- Volume Force Index (VFI)
-- Williams %R
-- Commodity Channel Index (CCI)
-- Momentum Indicator
-
-### **Análise Técnica:**
-- Suporte e resistência dinâmicos
-- Padrões de candlestick
-- Divergências RSI/MACD
-- Breakouts de Bollinger Bands
-
-## 🤝 Contribuição
-
-Para melhorar a estratégia:
-1. Teste em diferentes mercados
-2. Otimize parâmetros
-3. Adicione novos filtros
-4. Compartilhe resultados
-
-## ⚖️ Disclaimer
-
-**AVISO IMPORTANTE:** Esta estratégia é apenas para fins educacionais. Trading envolve riscos significativos e você pode perder dinheiro. Sempre faça sua própria análise e nunca invista mais do que pode perder.
-
-## 📞 Suporte
-
-Para dúvidas ou sugestões:
-- Documente suas experiências
-- Compartilhe resultados
-- Proponha melhorias
-
----
-
-**Desenvolvido com ❤️ para a comunidade de traders brasileiros** # Pro-Trader
+**mcp-brasil:** Dados públicos brasileiros — Selic/BCB, IPCA, câmbio, Focus
